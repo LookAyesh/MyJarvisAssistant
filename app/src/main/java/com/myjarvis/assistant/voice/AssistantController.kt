@@ -274,18 +274,50 @@ class AssistantController(
                 override fun onClosed(code: Int, reason: String) {
                     scope.launch {
                         if (userWantsActive && code != 1000 && !_isUsingRestFallback.value) {
-                            val reasonSuffix = reason.trim()
+                            val currentModel = _activeModel.value
+                            val reasonTrimmed = reason.trim()
+                            val reasonRedacted = SafeLogger.redact(reasonTrimmed)
+                            val reasonSuffix = reasonRedacted
                                 .takeIf { it.isNotEmpty() }
-                                ?.let { ": ${SafeLogger.redact(it)}" }
+                                ?.let { ": $it" }
                                 .orEmpty()
+                            val closeError = VoiceError(
+                                title = "Connection Closed",
+                                message = "Live session ended unexpectedly (code $code)$reasonSuffix.",
+                                isRetryable = true
+                            )
+                            val lowerReason = reasonTrimmed.lowercase()
+                            val shouldRotateModel = code == 1011 ||
+                                code == 1007 ||
+                                lowerReason.contains("quota") ||
+                                lowerReason.contains("exceeded") ||
+                                lowerReason.contains("not found")
+
+                            if (shouldRotateModel) {
+                                captureEngine.stop()
+                                playbackEngine.flushAndInterrupt()
+                                if (liveModelIndex + 1 < models.liveModels.size) {
+                                    liveModelIndex++
+                                    reconnectAttempt = 0
+                                    val nextModel = models.liveModels[liveModelIndex]
+                                    SafeLogger.i(
+                                        "Assistant",
+                                        "Rotating Live model from $currentModel to $nextModel (code=$code)"
+                                    )
+                                    _error.value = closeError.copy(
+                                        message = "Live model $currentModel closed (code $code)$reasonSuffix. Trying $nextModel…"
+                                    )
+                                    connectLiveAttempt(apiKey, models)
+                                } else {
+                                    enterRestFallback(closeError)
+                                }
+                                return@launch
+                            }
+
                             scheduleReconnectOrFallback(
                                 apiKey = apiKey,
                                 models = models,
-                                error = VoiceError(
-                                    title = "Connection Closed",
-                                    message = "Live session ended unexpectedly (code $code)$reasonSuffix.",
-                                    isRetryable = true
-                                ),
+                                error = closeError,
                                 canFallbackToRest = true
                             )
                         }

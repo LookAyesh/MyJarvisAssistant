@@ -216,15 +216,21 @@ object GeminiModelDiscovery {
     internal fun liveModelScore(name: String): Int {
         val lower = name.trim().lowercase()
         var score = 0
+        val isExplicitPreview = lower == "gemini-3.1-flash-live-preview" ||
+            lower.startsWith("gemini-3.1-flash-live-preview-")
         when {
             lower == "gemini-live-1" || lower.startsWith("gemini-live-1-") -> score += 200
             lower == "gemini-4-live" || lower.startsWith("gemini-4-live-") -> score += 160
+            lower == "gemini-3.8-live" || lower.startsWith("gemini-3.8-live-") -> score += 150
+            isExplicitPreview -> score += 120
             lower.contains("live") -> score += 100
         }
         if (lower.contains("translate") || lower.contains("transcribe")) {
             score -= 100
         }
-        if (lower.contains("2.0") || lower.contains("2.5") || lower.contains("2025") || lower.contains("preview")) {
+        if (lower.contains("2.0") || lower.contains("2.5") || lower.contains("2025") ||
+            (!isExplicitPreview && lower.contains("preview"))
+        ) {
             score -= 50
         }
         return score

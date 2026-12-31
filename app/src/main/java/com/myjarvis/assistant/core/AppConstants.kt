@@ -2,7 +2,7 @@ package com.myjarvis.assistant.core
 
 object AppConstants {
     const val GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com"
-    const val GEMINI_MODELS_URL = "$GEMINI_API_BASE_URL/v1beta/models"
+    const val GEMINI_MODELS_URL = "$GEMINI_API_BASE_URL/v1beta/models?pageSize=1000"
     const val GEMINI_LIVE_WS_URL =
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 
@@ -10,7 +10,9 @@ object AppConstants {
 
     val LIVE_FALLBACK_MODELS = listOf(
         "gemini-live-1",
-        "gemini-4-live"
+        "gemini-4-live",
+        "gemini-3.8-live",
+        "gemini-3.1-flash-live-preview"
     )
 
     val REST_FALLBACK_MODELS = listOf(

@@ -90,9 +90,18 @@ class GeminiModelDiscoveryTest {
     }
 
     @Test
+    fun modelsUrlIncludesPageSize1000() {
+        assertTrue(AppConstants.GEMINI_MODELS_URL.endsWith("/v1beta/models?pageSize=1000"))
+    }
+
+    @Test
     fun scoreRulesPenalizeDeprecatedAndTranslateModels() {
         assertTrue(GeminiModelDiscovery.liveModelScore("gemini-live-1") > GeminiModelDiscovery.liveModelScore("gemini-4-live"))
-        assertTrue(GeminiModelDiscovery.liveModelScore("gemini-4-live") > GeminiModelDiscovery.liveModelScore("gemini-next-live"))
+        assertTrue(GeminiModelDiscovery.liveModelScore("gemini-4-live") > GeminiModelDiscovery.liveModelScore("gemini-3.8-live"))
+        assertTrue(GeminiModelDiscovery.liveModelScore("gemini-3.8-live") > GeminiModelDiscovery.liveModelScore("gemini-3.1-flash-live-preview"))
+        assertTrue(GeminiModelDiscovery.liveModelScore("gemini-3.1-flash-live-preview") > GeminiModelDiscovery.liveModelScore("gemini-next-live"))
+        assertEquals(150, GeminiModelDiscovery.liveModelScore("gemini-3.8-live"))
+        assertEquals(120, GeminiModelDiscovery.liveModelScore("gemini-3.1-flash-live-preview"))
         assertTrue(GeminiModelDiscovery.liveModelScore("gemini-next-live") > GeminiModelDiscovery.liveModelScore("gemini-live-transcribe"))
         assertTrue(GeminiModelDiscovery.liveModelScore("gemini-live-1") > GeminiModelDiscovery.liveModelScore("gemini-2.5-flash-native-audio-preview-12-2025"))
 
@@ -107,7 +116,15 @@ class GeminiModelDiscoveryTest {
     fun fallsBackGracefullyToActiveGaDefaultsOnMalformedOrEmptyJson() {
         val malformed = GeminiModelDiscovery.parseModelsResponse("{invalid json")
         assertEquals(0, malformed.discoveredLiveCount)
-        assertEquals(listOf("gemini-live-1", "gemini-4-live"), malformed.liveModels)
+        assertEquals(
+            listOf(
+                "gemini-live-1",
+                "gemini-4-live",
+                "gemini-3.8-live",
+                "gemini-3.1-flash-live-preview"
+            ),
+            malformed.liveModels
+        )
         assertEquals(listOf("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash"), malformed.restModels)
 
         val empty = GeminiModelDiscovery.parseModelsResponse("""{"models":[]}""")
