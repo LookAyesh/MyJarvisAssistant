@@ -1,0 +1,32 @@
+# Build outputs
+*.iml
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local IDE / SDK configuration
+local.properties
+.idea/
+*.swp
+.DS_Store
+
+# Signing keys & secrets (NEVER commit!)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.pem
+key.properties
+signing.properties
+.env
+.env.*
+secrets.properties
+google-services.json

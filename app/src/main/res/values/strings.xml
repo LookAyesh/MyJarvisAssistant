@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MyJarvis</string>
+    <string name="accessibility_service_label">MyJarvis Screen Companion</string>
+    <string name="accessibility_service_description">Manually reads screen text or performs user-confirmed actions ONLY when you tap Listen or Read Screen. Never monitors passwords, banking/UPI apps, or runs continuously in the background.</string>
+    <string name="qs_tile_label">MyJarvis</string>
+    <string name="notification_channel_voice">Live Voice Session</string>
+    <string name="notification_channel_voice_desc">Active indicator shown while MyJarvis is listening or speaking.</string>
+</resources>
