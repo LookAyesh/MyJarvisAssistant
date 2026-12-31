@@ -46,6 +46,8 @@ fun JarvisApp(viewModel: MainViewModel) {
     val sessionState by viewModel.sessionState.collectAsStateWithLifecycle()
     val audioLevel by viewModel.audioLevel.collectAsStateWithLifecycle()
     val isMuted by viewModel.isMuted.collectAsStateWithLifecycle()
+    val liveEyeEnabled by viewModel.liveEyeEnabled.collectAsStateWithLifecycle()
+    val liveEyePausedForPrivacy by viewModel.liveEyePausedForPrivacy.collectAsStateWithLifecycle()
     val restFallback by viewModel.isUsingRestFallback.collectAsStateWithLifecycle()
     val activeModel by viewModel.activeModel.collectAsStateWithLifecycle()
     val voiceError by viewModel.voiceError.collectAsStateWithLifecycle()
@@ -142,6 +144,8 @@ fun JarvisApp(viewModel: MainViewModel) {
                         accessibilityActive = com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL &&
                             (accessibilityConnected || permissions.accessibilityGranted),
                         appBlocked = currentAppBlocked,
+                        liveEyeEnabled = liveEyeEnabled,
+                        liveEyePausedForPrivacy = liveEyePausedForPrivacy,
                         pendingShare = pendingShare,
                         onToggleVoice = {
                             if (!permissions.microphoneGranted) {
@@ -153,6 +157,10 @@ fun JarvisApp(viewModel: MainViewModel) {
                         onBargeIn = viewModel.controller::bargeIn,
                         onToggleMute = viewModel.controller::toggleMute,
                         onReadScreen = viewModel.controller::triggerManualReadScreen,
+                        onToggleLiveEye = viewModel.controller::toggleLiveEye,
+                        onBankingModePause = viewModel::bankingModePause,
+                        onSelectCompanion = viewModel::selectCompanion,
+                        onPickCustomCompanion = viewModel::saveCustomCompanion,
                         onTodaysNews = { viewModel.controller.triggerQuickNewsLookup() },
                         onToggleTranscript = {
                             viewModel.updateSettings { it.copy(showLiveTranscript = !it.showLiveTranscript) }
@@ -204,6 +212,8 @@ fun JarvisApp(viewModel: MainViewModel) {
                         onOpenNotificationSettings = viewModel::openNotificationSettingsSafe,
                         onShowRestrictedDialog = { showRestrictedDialog = true },
                         onClearMemory = viewModel::clearConversationMemory,
+                        onAudioOutputModeSelected = viewModel::setAudioOutputMode,
+                        onBankingModePause = viewModel::bankingModePause,
                         onDeleteKeyAndReset = {
                             viewModel.deleteKeyAndResetAll()
                             route = JarvisRoute.ONBOARDING

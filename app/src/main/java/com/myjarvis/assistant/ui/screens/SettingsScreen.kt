@@ -92,6 +92,8 @@ fun SettingsScreen(
     onOpenNotificationSettings: () -> Unit,
     onShowRestrictedDialog: () -> Unit,
     onClearMemory: () -> Unit = {},
+    onAudioOutputModeSelected: (com.myjarvis.assistant.core.AudioOutputMode) -> Unit = {},
+    onBankingModePause: () -> Unit = {},
     onDeleteKeyAndReset: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -235,6 +237,21 @@ fun SettingsScreen(
                 }
             }
 
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            Text("Companion Avatar", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.myjarvis.assistant.core.CompanionStyle.entries.forEach { cs ->
+                    FilterChip(
+                        selected = settings.companionStyle == cs,
+                        onClick = {
+                            hapticTick()
+                            onUpdateSettings { it.copy(companionStyle = cs) }
+                        },
+                        label = { Text(cs.label) }
+                    )
+                }
+            }
+
             SettingToggle("Live Transcript", "Show streaming captions on Home", settings.showLiveTranscript) { v ->
                 onUpdateSettings { it.copy(showLiveTranscript = v) }
             }
@@ -249,25 +266,38 @@ fun SettingsScreen(
             }
         }
 
-        // ── 2. FLOATING PILL CUSTOMIZATION (Full flavor only) ───────────────
+        // ── 2. FLOATING OVERLAY CUSTOMIZATION (Full flavor only) ────────────
         if (com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) {
-            SectionCard("Floating Pill Overlay") {
+            SectionCard("Floating Companion Overlay") {
                 SettingToggle(
-                    "Enable Floating Pill",
-                    "Manual-trigger draggable pill with velocity snap-to-edge",
+                    "Enable Floating Overlay",
+                    "Circular companion or minimal pill with long-press quick menu",
                     settings.floatingPillEnabled
                 ) { enabled ->
                     hapticTick()
                     onTogglePill(enabled)
                 }
+                Text("Overlay Style", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.myjarvis.assistant.core.OverlayStyle.entries.forEach { os ->
+                        FilterChip(
+                            selected = settings.overlayStyle == os,
+                            onClick = {
+                                hapticTick()
+                                onUpdateSettings { it.copy(overlayStyle = os) }
+                            },
+                            label = { Text(os.label) }
+                        )
+                    }
+                }
                 LabeledSlider(
-                    label = "Pill Size",
+                    label = "Overlay Size",
                     value = settings.pillSize,
                     range = 0.75f..1.35f,
                     display = "${(settings.pillSize * 100).toInt()}%"
                 ) { v -> onUpdateSettings { it.copy(pillSize = v) } }
                 LabeledSlider(
-                    label = "Pill Opacity",
+                    label = "Overlay Opacity",
                     value = settings.pillOpacity,
                     range = 0.35f..1f,
                     display = "${(settings.pillOpacity * 100).toInt()}%"
@@ -284,20 +314,34 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingToggle("Idle Auto-Fade", "Fade pill opacity gently when inactive", settings.pillAutoFade) { v ->
+                SettingToggle("Idle Auto-Fade", "Fade overlay opacity gently when inactive", settings.pillAutoFade) { v ->
                     onUpdateSettings { it.copy(pillAutoFade = v) }
                 }
-                SettingToggle("Show Read Screen Button", "Include quick manual screen read button", settings.pillShowReadScreen) { v ->
+                SettingToggle("Show Read Screen Button", "Include quick manual screen read button (Pill mode)", settings.pillShowReadScreen) { v ->
                     onUpdateSettings { it.copy(pillShowReadScreen = v) }
                 }
-                SettingToggle("Show Kill Switch Button", "Keep 1-tap emergency stop visible", settings.pillShowKillSwitch) { v ->
+                SettingToggle("Show Kill Switch Button", "Keep 1-tap emergency stop visible (Pill mode)", settings.pillShowKillSwitch) { v ->
                     onUpdateSettings { it.copy(pillShowKillSwitch = v) }
                 }
             }
         }
 
-        // ── 3. PERSONALITY & VOICE ──────────────────────────────────────────
-        SectionCard("Assistant Personality & Voice") {
+        // ── 3. PERSONALITY, AUDIO & VOICE ───────────────────────────────────
+        SectionCard("Assistant Personality, Audio & Voice") {
+            Text("Audio Output (switches live during call)", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.myjarvis.assistant.core.AudioOutputMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = settings.audioOutputMode == mode,
+                        onClick = {
+                            hapticTick()
+                            onAudioOutputModeSelected(mode)
+                        },
+                        label = { Text(mode.label) }
+                    )
+                }
+            }
+
             OutlinedTextField(
                 value = settings.assistantName,
                 onValueChange = { name -> onUpdateSettings { it.copy(assistantName = name.take(28)) } },
@@ -387,6 +431,19 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Clear Encrypted Conversation Memory")
+            }
+
+            if (com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) {
+                Button(
+                    onClick = {
+                        hapticTick()
+                        onBankingModePause()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Banking Mode (Pause Voice, Overlay & Accessibility)")
+                }
             }
 
             HorizontalDivider(Modifier.padding(vertical = 4.dp))

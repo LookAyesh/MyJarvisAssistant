@@ -65,11 +65,14 @@ class SafeToolExecutor(
             if (!consumeActionSlot()) return budgetExceededResult()
             val appName = args.optString("name").trim()
             if (appName.isEmpty()) return jsonResult("error", "Missing app name.")
-            val opened = IntentFallbacks.openAppByName(context, appName)
-            return if (opened) {
-                jsonResult("ok", "Launched '$appName'.")
-            } else {
-                jsonResult("error", "Could not find an installed app matching '$appName'.")
+            return when (val res = IntentFallbacks.openAppByName(context, appName)) {
+                is AppMatchResult.Matched -> jsonResult("ok", "Launched '${res.app.label}'.")
+                    .put("package", res.app.packageName)
+                is AppMatchResult.NotFoundOrAmbiguous -> {
+                    val suggestionsArr = org.json.JSONArray()
+                    res.suggestions.forEach { suggestionsArr.put(it) }
+                    jsonResult("error", res.reason).put("suggestions", suggestionsArr)
+                }
             }
         }
 

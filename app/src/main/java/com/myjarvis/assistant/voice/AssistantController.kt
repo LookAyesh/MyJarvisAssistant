@@ -10,15 +10,21 @@ import androidx.core.content.ContextCompat
 import com.myjarvis.assistant.BuildConfig
 import com.myjarvis.assistant.accessibility.AccessibilityBridge
 import com.myjarvis.assistant.accessibility.ConfirmationGate
+import com.myjarvis.assistant.accessibility.FastRouteResult
+import com.myjarvis.assistant.accessibility.FastVoiceRouter
+import com.myjarvis.assistant.accessibility.GestureExecutor
+import com.myjarvis.assistant.accessibility.IntentFallbacks
 import com.myjarvis.assistant.accessibility.PrivacyBlocklist
 import com.myjarvis.assistant.accessibility.SafeToolExecutor
 import com.myjarvis.assistant.accessibility.ScreenSnapshot
 import com.myjarvis.assistant.core.AppConstants
+import com.myjarvis.assistant.core.AudioOutputMode
 import com.myjarvis.assistant.core.ConversationMemoryStore
 import com.myjarvis.assistant.core.SafeLogger
 import com.myjarvis.assistant.core.SecurePreferences
 import com.myjarvis.assistant.core.SettingsRepository
 import com.myjarvis.assistant.core.WebLookupTool
+import com.myjarvis.assistant.overlay.FloatingPillService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.json.JSONObject
@@ -37,9 +44,9 @@ import kotlin.random.Random
 
 /**
  * Central orchestrator for Gemini Live voice sessions, dynamic model discovery,
- * REST SSE fallback (on Live 429 / failure), barge-in control, manual screen reading,
- * live web/news/Wikipedia lookups, encrypted short-term memory restore,
- * exponential backoff reconnect, and clean hardware lifecycle release.
+ * REST SSE fallback (on Live 429 / failure), AudioRoutingManager (speaker/earpiece/BT),
+ * local FastVoiceRouter (~100ms), manual Live Eye continuous vision, barge-in control,
+ * Banking Mode pause, encrypted short-term memory restore, and clean lifecycle release.
  */
 class AssistantController(
     private val context: Context,
@@ -60,6 +67,8 @@ class AssistantController(
 
     private val captureEngine = AudioCaptureEngine()
     private val playbackEngine = AudioPlaybackEngine()
+    private val audioRoutingManager = AudioRoutingManager(context)
+    private val fastVoiceRouter = FastVoiceRouter(confirmationGate)
     private val liveClient = GeminiLiveClient(httpClient)
     val restClient = GeminiRestClient(httpClient)
     val webLookupTool = WebLookupTool(httpClient)
@@ -81,6 +90,12 @@ class AssistantController(
     private val _isMuted = MutableStateFlow(false)
     val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
 
+    private val _liveEyeEnabled = MutableStateFlow(false)
+    val liveEyeEnabled: StateFlow<Boolean> = _liveEyeEnabled.asStateFlow()
+
+    private val _liveEyePausedForPrivacy = MutableStateFlow(false)
+    val liveEyePausedForPrivacy: StateFlow<Boolean> = _liveEyePausedForPrivacy.asStateFlow()
+
     private val _isUsingRestFallback = MutableStateFlow(false)
     val isUsingRestFallback: StateFlow<Boolean> = _isUsingRestFallback.asStateFlow()
 
@@ -100,6 +115,7 @@ class AssistantController(
     private var sessionJob: Job? = null
     private var restJob: Job? = null
     private var reconnectJob: Job? = null
+    private var liveEyeJob: Job? = null
     private var userWantsActive = false
     private var reconnectAttempt = 0
     private var liveModelIndex = 0
@@ -281,7 +297,11 @@ class AssistantController(
             LiveServerEvent.SetupComplete -> {
                 _sessionState.value = VoiceSessionState.LISTENING
                 _error.value = null
+                audioRoutingManager.applyForSessionStart(settingsRepository.current.audioOutputMode)
                 startAudioPipeline()
+                if (_liveEyeEnabled.value) {
+                    startLiveEyeLoop()
+                }
                 val memoryContext = conversationMemoryStore.formatRestoreContext()
                 if (pendingGreeting) {
                     pendingGreeting = false
@@ -310,6 +330,9 @@ class AssistantController(
             is LiveServerEvent.InputTranscript -> {
                 toolExecutor.resetActionBudget()
                 appendOrUpdateBubble(TranscriptRole.USER, event.text)
+                if (BuildConfig.ENABLE_SCREEN_CONTROL && accessibilityBridge.getService() != null) {
+                    runFastPath(event.text)
+                }
             }
 
             is LiveServerEvent.OutputTranscript -> {
@@ -611,6 +634,136 @@ class AssistantController(
 
     private fun handleCapturedSnapshot(snapshot: ScreenSnapshot) {
         appendSystemNote("Read screen (${snapshot.packageName.ifBlank { "active app" }}, ${snapshot.nodes.size} elements).")
+        val jpeg = snapshot.screenshotJpegBase64
+        if (liveClient.isConnected && !jpeg.isNullOrBlank()) {
+            liveClient.sendVideoFrame(jpeg)
+        }
+    }
+
+    fun applyAudioOutputMode(mode: AudioOutputMode) {
+        settingsRepository.update { it.copy(audioOutputMode = mode) }
+        audioRoutingManager.applyMode(mode)
+    }
+
+    fun toggleLiveEye() {
+        setLiveEyeEnabled(!_liveEyeEnabled.value)
+    }
+
+    fun setLiveEyeEnabled(enabled: Boolean) {
+        if (!BuildConfig.ENABLE_SCREEN_CONTROL) {
+            _liveEyeEnabled.value = false
+            return
+        }
+        if (enabled && accessibilityBridge.getService() == null) {
+            _error.value = VoiceError(
+                title = "Accessibility Required",
+                message = "Enable MyJarvis Screen Companion in Accessibility settings to use Live Eye.",
+                isRetryable = false
+            )
+            return
+        }
+        _liveEyeEnabled.value = enabled
+        _liveEyePausedForPrivacy.value = false
+        if (enabled) {
+            appendSystemNote("Live Eye enabled (1.5s vision, auto-pauses on banking/UPI apps).")
+            if (liveClient.isConnected) startLiveEyeLoop()
+        } else {
+            stopLiveEyeLoop()
+            appendSystemNote("Live Eye stopped.")
+        }
+    }
+
+    private fun startLiveEyeLoop() {
+        stopLiveEyeLoop()
+        liveEyeJob = scope.launch {
+            while (isActive && _liveEyeEnabled.value && liveClient.isConnected) {
+                val service = accessibilityBridge.getService()
+                if (service == null) {
+                    _liveEyeEnabled.value = false
+                    break
+                }
+                val activePkg = service.getActivePackageName()
+                val blocked = PrivacyBlocklist.isBlocked(
+                    activePkg,
+                    settingsRepository.current.customBlockedPackages
+                )
+                if (blocked) {
+                    _liveEyePausedForPrivacy.value = true
+                } else {
+                    _liveEyePausedForPrivacy.value = false
+                    val jpeg = service.captureLiveEyeFrame()
+                    if (!jpeg.isNullOrBlank() && liveClient.isConnected) {
+                        liveClient.sendVideoFrame(jpeg)
+                    }
+                }
+                delay(AppConstants.LIVE_EYE_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun stopLiveEyeLoop() {
+        liveEyeJob?.cancel()
+        liveEyeJob = null
+        _liveEyePausedForPrivacy.value = false
+    }
+
+    private fun runFastPath(text: String) {
+        val service = accessibilityBridge.getService() ?: return
+        scope.launch {
+            val result = fastVoiceRouter.routeAndExecute(
+                rawTranscript = text,
+                activePackageName = service.getActivePackageName(),
+                customBlockedPackages = settingsRepository.current.customBlockedPackages,
+                nodesProvider = { service.getFreshOrScannedNodes(AppConstants.TREE_CACHE_TTL_MS) },
+                onScroll = { direction ->
+                    val metrics = context.resources.displayMetrics
+                    GestureExecutor.scroll(service, direction, metrics.widthPixels, metrics.heightPixels)
+                },
+                onBack = { service.performGlobalBack() },
+                onHome = { service.performGlobalHome() },
+                onTapNode = { node -> service.clickNodeById(node.id) },
+                onOpenApp = { appName -> IntentFallbacks.openAppByName(context, appName) }
+            )
+            when (result) {
+                FastRouteResult.NotHandled -> Unit
+                is FastRouteResult.Executed -> appendSystemNote("⚡ Local: ${result.message}")
+                is FastRouteResult.Blocked -> appendSystemNote("Shielded: ${result.reason}")
+                is FastRouteResult.AwaitingConfirmation -> {
+                    appendSystemNote("Confirm required before tapping '${result.targetLabel}'.")
+                    runCatching {
+                        val intent = Intent(context, com.myjarvis.assistant.MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            putExtra("show_confirmation", true)
+                        }
+                        context.startActivity(intent)
+                    }
+                }
+                is FastRouteResult.Failed -> {
+                    appendSystemNote("Local command: ${result.reason}")
+                }
+            }
+        }
+    }
+
+    /**
+     * 1-tap Banking Mode (Pause): stops voice, disables Live Eye, hides overlay,
+     * and calls disableSelf() on JarvisAccessibilityService so banking/UPI apps open cleanly.
+     */
+    fun bankingModePause() {
+        _liveEyeEnabled.value = false
+        stopLiveEyeLoop()
+        confirmationGate.clearAll()
+        if (BuildConfig.ENABLE_SCREEN_CONTROL) {
+            settingsRepository.update { it.copy(floatingPillEnabled = false) }
+            runCatching {
+                context.stopService(Intent(context, FloatingPillService::class.java))
+            }
+            accessibilityBridge.getService()?.disableForBankingMode()
+        }
+        stopSession()
+        _isUsingRestFallback.value = false
+        _error.value = null
+        appendSystemNote("Banking Mode active — voice, overlay, and Accessibility paused for banking/UPI apps.")
     }
 
     fun sendTextPrompt(text: String, jpegBase64: String? = null) {
@@ -732,6 +885,7 @@ class AssistantController(
 
     fun stopSession() {
         userWantsActive = false
+        stopLiveEyeLoop()
         sessionJob?.cancel()
         sessionJob = null
         reconnectJob?.cancel()
@@ -740,6 +894,7 @@ class AssistantController(
         restJob = null
         captureEngine.stop()
         playbackEngine.stop()
+        audioRoutingManager.restoreDefault()
         liveClient.disconnect()
         _audioLevel.value = 0f
         activeAssistantBubbleId = null

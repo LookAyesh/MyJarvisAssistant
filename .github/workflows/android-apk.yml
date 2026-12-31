@@ -52,7 +52,7 @@ jobs:
       - name: Run Lint (Full)
         run: ./gradlew lintFullDebug --no-daemon
 
-      - name: Build APKs (signed release if secrets exist, otherwise debug)
+      - name: Build signed non-debuggable release APKs
         id: build
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -64,41 +64,77 @@ jobs:
           mkdir -p dist
           FULL_OUT="dist/MyJarvis-Full-v${VERSION}.apk"
           LITE_OUT="dist/MyJarvis-VoiceLite-v${VERSION}.apk"
+          KS_FILE="${RUNNER_TEMP}/release.jks"
+          FULL_ALIGNED="${RUNNER_TEMP}/full-aligned.apk"
+          LITE_ALIGNED="${RUNNER_TEMP}/lite-aligned.apk"
+          trap 'rm -f "$KS_FILE" "$FULL_ALIGNED" "$LITE_ALIGNED"' EXIT
+
+          ./gradlew assembleFullRelease assembleVoiceLiteRelease --no-daemon
+
+          ZIPALIGN="${ANDROID_HOME}/build-tools/35.0.0/zipalign"
+          APKSIGNER="${ANDROID_HOME}/build-tools/35.0.0/apksigner"
 
           if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
-            echo "Release signing secrets detected — building signed release APKs."
-            KS_FILE="${RUNNER_TEMP}/release.jks"
-            trap 'rm -f "$KS_FILE"' EXIT
+            echo "Release signing secrets detected — signing with configured keystore."
             echo "$KEYSTORE_BASE64" | base64 --decode > "$KS_FILE"
-
-            ./gradlew assembleFullRelease assembleVoiceLiteRelease --no-daemon
-            APKSIGNER="${ANDROID_HOME}/build-tools/35.0.0/apksigner"
-
-            "$APKSIGNER" sign \
-              --ks "$KS_FILE" \
-              --ks-pass "env:KEYSTORE_PASSWORD" \
-              --ks-key-alias "$KEY_ALIAS" \
-              --key-pass "env:KEY_PASSWORD" \
-              --out "$FULL_OUT" \
-              app/build/outputs/apk/full/release/app-full-release-unsigned.apk
-
-            "$APKSIGNER" sign \
-              --ks "$KS_FILE" \
-              --ks-pass "env:KEYSTORE_PASSWORD" \
-              --ks-key-alias "$KEY_ALIAS" \
-              --key-pass "env:KEY_PASSWORD" \
-              --out "$LITE_OUT" \
-              app/build/outputs/apk/voiceLite/release/app-voiceLite-release-unsigned.apk
-
-            "$APKSIGNER" verify "$FULL_OUT"
-            "$APKSIGNER" verify "$LITE_OUT"
+            SIGN_ALIAS="$KEY_ALIAS"
+            SIGN_KS_PASS_ENV="KEYSTORE_PASSWORD"
+            SIGN_KEY_PASS_ENV="KEY_PASSWORD"
             echo "build_mode=signed-release" >> "$GITHUB_OUTPUT"
           else
-            echo "No release signing secrets set — falling back to debug APKs."
-            ./gradlew assembleFullDebug assembleVoiceLiteDebug --no-daemon
-            cp app/build/outputs/apk/full/debug/app-full-debug.apk "$FULL_OUT"
-            cp app/build/outputs/apk/voiceLite/debug/app-voiceLite-debug.apk "$LITE_OUT"
-            echo "build_mode=debug" >> "$GITHUB_OUTPUT"
+            echo "No release signing secrets set — generating ephemeral release keystore so APKs are non-debuggable."
+            EPHEMERAL_PASS="$(openssl rand -base64 24)"
+            export EPHEMERAL_PASS
+            keytool -genkeypair -noprompt \
+              -keystore "$KS_FILE" \
+              -alias "myjarvis-release" \
+              -keyalg RSA \
+              -keysize 4096 \
+              -validity 10000 \
+              -dname "CN=MyJarvis Assistant, O=MyJarvis, C=US" \
+              -storepass "$EPHEMERAL_PASS" \
+              -keypass "$EPHEMERAL_PASS"
+            SIGN_ALIAS="myjarvis-release"
+            SIGN_KS_PASS_ENV="EPHEMERAL_PASS"
+            SIGN_KEY_PASS_ENV="EPHEMERAL_PASS"
+            echo "build_mode=ephemeral-signed-release" >> "$GITHUB_OUTPUT"
+          fi
+
+          "$ZIPALIGN" -p -f 4 \
+            app/build/outputs/apk/full/release/app-full-release-unsigned.apk \
+            "$FULL_ALIGNED"
+          "$ZIPALIGN" -p -f 4 \
+            app/build/outputs/apk/voiceLite/release/app-voiceLite-release-unsigned.apk \
+            "$LITE_ALIGNED"
+
+          "$APKSIGNER" sign \
+            --ks "$KS_FILE" \
+            --ks-pass "env:${SIGN_KS_PASS_ENV}" \
+            --ks-key-alias "$SIGN_ALIAS" \
+            --key-pass "env:${SIGN_KEY_PASS_ENV}" \
+            --out "$FULL_OUT" \
+            "$FULL_ALIGNED"
+
+          "$APKSIGNER" sign \
+            --ks "$KS_FILE" \
+            --ks-pass "env:${SIGN_KS_PASS_ENV}" \
+            --ks-key-alias "$SIGN_ALIAS" \
+            --key-pass "env:${SIGN_KEY_PASS_ENV}" \
+            --out "$LITE_OUT" \
+            "$LITE_ALIGNED"
+
+          "$APKSIGNER" verify "$FULL_OUT"
+          "$APKSIGNER" verify "$LITE_OUT"
+
+          # Verify neither APK is debuggable
+          AAPT2="${ANDROID_HOME}/build-tools/35.0.0/aapt2"
+          if "$AAPT2" dump badging "$FULL_OUT" | grep -q "application-debuggable"; then
+            echo "ERROR: Full release APK is unexpectedly debuggable!" >&2
+            exit 1
+          fi
+          if "$AAPT2" dump badging "$LITE_OUT" | grep -q "application-debuggable"; then
+            echo "ERROR: VoiceLite release APK is unexpectedly debuggable!" >&2
+            exit 1
           fi
 
           cp "$FULL_OUT" "dist/MyJarvis-Full.apk"

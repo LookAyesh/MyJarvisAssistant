@@ -1,5 +1,8 @@
 package com.myjarvis.assistant.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -8,10 +11,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,11 +31,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -46,6 +58,8 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +68,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -66,11 +81,14 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -79,15 +97,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.myjarvis.assistant.BuildConfig
 import com.myjarvis.assistant.core.AppSettings
+import com.myjarvis.assistant.core.CompanionStyle
 import com.myjarvis.assistant.ui.PendingShareUiState
 import com.myjarvis.assistant.ui.components.ActiveIndicatorsRow
-import com.myjarvis.assistant.ui.components.VoiceVisualizer
+import com.myjarvis.assistant.ui.components.CompanionAvatar
 import com.myjarvis.assistant.ui.theme.LocalJarvisExtras
 import com.myjarvis.assistant.ui.theme.MotionSpecs
 import com.myjarvis.assistant.voice.TranscriptMessage
 import com.myjarvis.assistant.voice.TranscriptRole
 import com.myjarvis.assistant.voice.VoiceError
 import com.myjarvis.assistant.voice.VoiceSessionState
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeVoiceScreen(
@@ -101,11 +121,17 @@ fun HomeVoiceScreen(
     transcript: List<TranscriptMessage>,
     accessibilityActive: Boolean,
     appBlocked: Boolean,
+    liveEyeEnabled: Boolean = false,
+    liveEyePausedForPrivacy: Boolean = false,
     pendingShare: PendingShareUiState? = null,
     onToggleVoice: () -> Unit,
     onBargeIn: () -> Unit,
     onToggleMute: () -> Unit,
     onReadScreen: () -> Unit,
+    onToggleLiveEye: () -> Unit = {},
+    onBankingModePause: () -> Unit = {},
+    onSelectCompanion: (CompanionStyle) -> Unit = {},
+    onPickCustomCompanion: (android.net.Uri) -> Unit = {},
     onTodaysNews: () -> Unit = {},
     onToggleTranscript: () -> Unit,
     onToggleFloatingPill: () -> Unit,
@@ -119,9 +145,36 @@ fun HomeVoiceScreen(
 ) {
     val extras = LocalJarvisExtras.current
     val haptics = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
     var promptText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val promptFocusRequester = remember { FocusRequester() }
+
+    val companions = CompanionStyle.entries
+    val initialPage = companions.indexOf(settings.companionStyle).coerceAtLeast(0)
+    val pagerState = rememberPagerState(initialPage = initialPage) { companions.size }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onPickCustomCompanion(uri)
+        }
+    }
+
+    LaunchedEffect(pagerState.currentPage) {
+        val chosen = companions[pagerState.currentPage]
+        if (chosen != settings.companionStyle) {
+            onSelectCompanion(chosen)
+        }
+    }
+
+    LaunchedEffect(settings.companionStyle) {
+        val idx = companions.indexOf(settings.companionStyle)
+        if (idx >= 0 && idx != pagerState.currentPage) {
+            pagerState.animateScrollToPage(idx)
+        }
+    }
 
     val isActive by remember(sessionState) {
         derivedStateOf {
@@ -138,13 +191,23 @@ fun HomeVoiceScreen(
         }
     }
 
+    val accent = MaterialTheme.colorScheme.primary
+    val bgBrush = Brush.verticalGradient(
+        colors = listOf(
+            accent.copy(alpha = 0.08f),
+            MaterialTheme.colorScheme.background,
+            MaterialTheme.colorScheme.background
+        )
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = extras.spacingUnit, vertical = 12.dp),
+            .background(bgBrush)
+            .padding(horizontal = extras.spacingUnit, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Header
+        // Glassmorphic Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -156,12 +219,24 @@ fun HomeVoiceScreen(
                     style = MaterialTheme.typography.headlineMedium
                 )
                 Text(
-                    text = activeModel ?: "${settings.personaPreset.label} • ${settings.selectedVoice}",
+                    text = activeModel ?: "${settings.personaPreset.label} • ${settings.audioOutputMode.label}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (BuildConfig.ENABLE_SCREEN_CONTROL) {
+                    FilledTonalIconButton(onClick = {
+                        if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onBankingModePause()
+                    }) {
+                        Icon(
+                            Icons.Rounded.AccountBalance,
+                            contentDescription = "Banking Mode (Pause)",
+                            tint = Color(0xFFFBBF24)
+                        )
+                    }
+                }
                 FilledTonalIconButton(onClick = onOpenPdfReader) {
                     Icon(Icons.Rounded.Description, contentDescription = "Open PDF Reader")
                 }
@@ -171,13 +246,13 @@ fun HomeVoiceScreen(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
 
         // Live transparency status indicators
         ActiveIndicatorsRow(
             micActive = isActive && !isMuted,
             accessibilityActive = accessibilityActive,
-            appBlocked = appBlocked,
+            appBlocked = appBlocked || liveEyePausedForPrivacy,
             restFallbackActive = isUsingRestFallback
         )
 
@@ -191,9 +266,10 @@ fun HomeVoiceScreen(
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp)
+                        .padding(top = 8.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -212,7 +288,7 @@ fun HomeVoiceScreen(
             }
         }
 
-        // Visualizer + State Label
+        // Futuristic Companion Carousel (swipeable + left/right arrows)
         Column(
             modifier = Modifier
                 .weight(1f, fill = true)
@@ -220,18 +296,77 @@ fun HomeVoiceScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            VoiceVisualizer(
-                state = sessionState,
-                rmsLevel = audioLevel,
-                style = settings.visualizerStyle,
-                glowIntensity = settings.glowIntensity,
-                sizeScale = settings.visualizerSize
-            )
-            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                IconButton(
+                    enabled = pagerState.currentPage > 0,
+                    onClick = {
+                        if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
+                        }
+                    }
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous Companion")
+                }
+
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.weight(1f)
+                ) { page ->
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CompanionAvatar(
+                            companionStyle = companions[page],
+                            state = sessionState,
+                            rmsLevel = audioLevel,
+                            glowIntensity = settings.glowIntensity,
+                            customCompanionPath = settings.customCompanionPath,
+                            size = 204.dp
+                        )
+                    }
+                }
+
+                IconButton(
+                    enabled = pagerState.currentPage < companions.lastIndex,
+                    onClick = {
+                        if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(companions.lastIndex))
+                        }
+                    }
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next Companion")
+                }
+            }
+
+            // Minimal dot indicators
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                companions.forEachIndexed { idx, _ ->
+                    val selected = idx == pagerState.currentPage
+                    Box(
+                        modifier = Modifier
+                            .height(5.dp)
+                            .width(if (selected) 18.dp else 5.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
             AnimatedContent(
                 targetState = sessionState,
                 transitionSpec = {
-                    (fadeIn(MotionSpecs.snappySpring()) togetherWith fadeOut(MotionSpecs.snappySpring()))
+                    fadeIn(MotionSpecs.snappySpring()) togetherWith fadeOut(MotionSpecs.snappySpring())
                 },
                 label = "stateLabel"
             ) { st ->
@@ -242,18 +377,32 @@ fun HomeVoiceScreen(
                 )
             }
             Text(
-                text = when (sessionState) {
-                    VoiceSessionState.IDLE -> "Tap Start to talk, or open PDF Reader"
-                    VoiceSessionState.SPEAKING -> "Speak or tap Interrupt for instant barge-in"
-                    VoiceSessionState.LISTENING -> "Listening in ${settings.languagePreference.label}"
-                    else -> "Manual control active"
+                text = when {
+                    liveEyeEnabled && liveEyePausedForPrivacy -> "Live Eye paused — banking/UPI app shielded"
+                    liveEyeEnabled -> "Live Eye ON (1.5s vision) • ${companions[pagerState.currentPage].label}"
+                    sessionState == VoiceSessionState.SPEAKING -> "Speak or tap Interrupt for instant barge-in"
+                    else -> "${companions[pagerState.currentPage].label} • ${companions[pagerState.currentPage].subtitle}"
                 },
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            AnimatedVisibility(visible = companions[pagerState.currentPage] == CompanionStyle.CUSTOM) {
+                TextButton(
+                    onClick = {
+                        photoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                ) {
+                    Icon(Icons.Rounded.AddPhotoAlternate, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (settings.customCompanionPath.isBlank()) "Pick Image / GIF" else "Change Custom Companion")
+                }
+            }
         }
 
-        // Share-to-MyJarvis card (when text or screenshot was shared from another app)
+        // Share-to-MyJarvis card
         AnimatedVisibility(
             visible = pendingShare != null,
             enter = expandVertically(MotionSpecs.bouncySpring()) + fadeIn(),
@@ -262,29 +411,26 @@ fun HomeVoiceScreen(
             pendingShare?.let { share ->
                 Card(
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 8.dp)
+                        .padding(bottom = 6.dp)
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Rounded.Share, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Rounded.Share, null, Modifier.size(16.dp), tint = accent)
                             Text("Shared with ${settings.assistantName}", style = MaterialTheme.typography.labelLarge)
                         }
-                        Text(
-                            share.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2
-                        )
+                        Text(share.label, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { onSubmitShare("Explain") }) { Text("Explain") }
                             OutlinedButton(onClick = { onSubmitShare("Summarize") }) { Text("Summarize") }
@@ -295,7 +441,7 @@ fun HomeVoiceScreen(
             }
         }
 
-        // Compact Flavor-Adapted Quick-Action Chips
+        // Flavor-Adapted Quick-Action Chips
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -349,7 +495,7 @@ fun HomeVoiceScreen(
             )
         }
 
-        // Utility Toggles Row (Transcript + optional Pill)
+        // Utility Toggles Row: Transcript, Live Eye (full), Pill (full)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
@@ -362,18 +508,33 @@ fun HomeVoiceScreen(
             )
             if (BuildConfig.ENABLE_SCREEN_CONTROL) {
                 FilterChip(
+                    selected = liveEyeEnabled,
+                    onClick = {
+                        if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onToggleLiveEye()
+                    },
+                    label = { Text(if (liveEyeEnabled) "Live Eye ON" else "Live Eye") },
+                    leadingIcon = {
+                        Icon(
+                            if (liveEyeEnabled) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                            null,
+                            Modifier.size(16.dp)
+                        )
+                    }
+                )
+                FilterChip(
                     selected = settings.floatingPillEnabled,
                     onClick = {
                         if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onToggleFloatingPill()
                     },
-                    label = { Text("Pill") },
+                    label = { Text("Overlay") },
                     leadingIcon = { Icon(Icons.Rounded.PictureInPictureAlt, null, Modifier.size(16.dp)) }
                 )
             }
         }
 
-        // Collapsible Live Transcript
+        // Collapsible Glassmorphic Live Transcript
         AnimatedVisibility(
             visible = settings.showLiveTranscript,
             enter = expandVertically(MotionSpecs.mediumSpring()) + fadeIn(),
@@ -381,23 +542,24 @@ fun HomeVoiceScreen(
         ) {
             Card(
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .heightIn(min = 84.dp, max = 185.dp)
+                    .padding(top = 6.dp)
+                    .heightIn(min = 76.dp, max = 160.dp)
             ) {
                 if (transcript.isEmpty()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Rounded.AutoAwesome, null, tint = accent)
                         Text(
-                            "Live transcript appears here while talking or reading documents.",
+                            "Live captions appear here. Swipe above to pick your companion.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -418,7 +580,7 @@ fun HomeVoiceScreen(
             }
         }
 
-        // Optional text composer (great for REST fallback or quiet mode)
+        // Text Composer
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -447,7 +609,7 @@ fun HomeVoiceScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         // Main Tactile Controls Bar
         Row(
@@ -455,7 +617,6 @@ fun HomeVoiceScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            // Mute Toggle
             FilledTonalIconButton(
                 onClick = {
                     if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -470,7 +631,6 @@ fun HomeVoiceScreen(
                 )
             }
 
-            // Primary Start / Stop Button with spring press scale
             val interactionSource = remember { MutableInteractionSource() }
             val pressed by interactionSource.collectIsPressedAsState()
             val pressScale by animateFloatAsState(
@@ -486,10 +646,10 @@ fun HomeVoiceScreen(
                 interactionSource = interactionSource,
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    containerColor = if (isActive) MaterialTheme.colorScheme.error else accent
                 ),
                 modifier = Modifier
-                    .height(64.dp)
+                    .height(62.dp)
                     .width(156.dp)
                     .graphicsLayer {
                         scaleX = pressScale
@@ -507,7 +667,6 @@ fun HomeVoiceScreen(
                 )
             }
 
-            // Barge-In / Interrupt when speaking, else 1-tap Kill Switch
             if (sessionState == VoiceSessionState.SPEAKING) {
                 FilledTonalIconButton(
                     onClick = {
@@ -541,7 +700,7 @@ fun HomeVoiceScreen(
 private fun TranscriptBubble(message: TranscriptMessage) {
     val bgColor = when (message.role) {
         TranscriptRole.USER -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-        TranscriptRole.ASSISTANT -> MaterialTheme.colorScheme.surfaceVariant
+        TranscriptRole.ASSISTANT -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
         TranscriptRole.SYSTEM -> Color(0xFFFBBF24).copy(alpha = 0.12f)
     }
     val roleLabel = when (message.role) {

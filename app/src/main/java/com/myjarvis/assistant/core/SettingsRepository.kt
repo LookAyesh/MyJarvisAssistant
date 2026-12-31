@@ -38,6 +38,8 @@ class SettingsRepository(context: Context) {
             themeMode = enumOrDefault(prefs.getString("themeMode", null), defaults.themeMode),
             accentHex = prefs.getLong("accentHex", defaults.accentHex),
             visualizerStyle = enumOrDefault(prefs.getString("visualizerStyle", null), defaults.visualizerStyle),
+            companionStyle = enumOrDefault(prefs.getString("companionStyle", null), defaults.companionStyle),
+            customCompanionPath = prefs.getString("customCompanionPath", defaults.customCompanionPath).orEmpty(),
             glowIntensity = prefs.getFloat("glowIntensity", defaults.glowIntensity).coerceIn(0f, 1f),
             visualizerSize = prefs.getFloat("visualizerSize", defaults.visualizerSize).coerceIn(0.6f, 1.4f),
             reduceMotion = prefs.getBoolean("reduceMotion", defaults.reduceMotion),
@@ -45,7 +47,9 @@ class SettingsRepository(context: Context) {
             showLiveTranscript = prefs.getBoolean("showLiveTranscript", defaults.showLiveTranscript),
             startupGreeting = prefs.getBoolean("startupGreeting", defaults.startupGreeting),
             densityMode = enumOrDefault(prefs.getString("densityMode", null), defaults.densityMode),
+            audioOutputMode = enumOrDefault(prefs.getString("audioOutputMode", null), defaults.audioOutputMode),
             floatingPillEnabled = prefs.getBoolean("floatingPillEnabled", defaults.floatingPillEnabled),
+            overlayStyle = enumOrDefault(prefs.getString("overlayStyle", null), defaults.overlayStyle),
             pillSize = prefs.getFloat("pillSize", defaults.pillSize).coerceIn(0.75f, 1.35f),
             pillOpacity = prefs.getFloat("pillOpacity", defaults.pillOpacity).coerceIn(0.35f, 1.0f),
             pillAutoFade = prefs.getBoolean("pillAutoFade", defaults.pillAutoFade),
@@ -69,6 +73,8 @@ class SettingsRepository(context: Context) {
             .putString("themeMode", s.themeMode.name)
             .putLong("accentHex", s.accentHex)
             .putString("visualizerStyle", s.visualizerStyle.name)
+            .putString("companionStyle", s.companionStyle.name)
+            .putString("customCompanionPath", s.customCompanionPath)
             .putFloat("glowIntensity", s.glowIntensity)
             .putFloat("visualizerSize", s.visualizerSize)
             .putBoolean("reduceMotion", s.reduceMotion)
@@ -76,7 +82,9 @@ class SettingsRepository(context: Context) {
             .putBoolean("showLiveTranscript", s.showLiveTranscript)
             .putBoolean("startupGreeting", s.startupGreeting)
             .putString("densityMode", s.densityMode.name)
+            .putString("audioOutputMode", s.audioOutputMode.name)
             .putBoolean("floatingPillEnabled", s.floatingPillEnabled)
+            .putString("overlayStyle", s.overlayStyle.name)
             .putFloat("pillSize", s.pillSize)
             .putFloat("pillOpacity", s.pillOpacity)
             .putBoolean("pillAutoFade", s.pillAutoFade)

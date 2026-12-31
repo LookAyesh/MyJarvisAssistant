@@ -3,14 +3,15 @@ package com.myjarvis.assistant.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.myjarvis.assistant.core.AppConstants
 import com.myjarvis.assistant.core.SafeLogger
 import com.myjarvis.assistant.core.ServiceLocator
 
 /**
  * Privacy-first AccessibilityService.
  * Does NOT continuously scrape screen text in the background.
- * Only monitors foreground package changes to enforce the fail-closed banking/UPI/password blocklist,
- * and captures UI tree/screenshot strictly when explicitly triggered by the user.
+ * Monitors foreground package changes solely to enforce the fail-closed banking/UPI/password blocklist.
+ * Reuses cached pruned UI tree if < 1.5s old during fast-path taps to avoid redundant Binder IPC scans.
  */
 class JarvisAccessibilityService : AccessibilityService() {
 
@@ -19,6 +20,9 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     @Volatile
     private var lastNodeRefs: Map<Int, AccessibilityNodeInfo> = emptyMap()
+
+    @Volatile
+    private var lastTreeTimestampMs: Long = 0L
 
     @Volatile
     private var lastPackageName: String? = null
@@ -68,11 +72,34 @@ class JarvisAccessibilityService : AccessibilityService() {
     fun clearSnapshotCache() {
         lastNodes = emptyList()
         lastNodeRefs = emptyMap()
+        lastTreeTimestampMs = 0L
     }
 
     fun getCachedNodes(): List<ScreenNode> = lastNodes
 
     fun getCachedNodeInfo(nodeId: Int): AccessibilityNodeInfo? = lastNodeRefs[nodeId]
+
+    /**
+     * Reuses cached Accessibility tree if fresh (< 1.5s old) to keep FastVoiceRouter instant.
+     */
+    fun getFreshOrScannedNodes(maxAgeMs: Long = AppConstants.TREE_CACHE_TTL_MS): List<ScreenNode> {
+        val activePkg = getActivePackageName()
+        val customBlocked = ServiceLocator.settingsRepository.current.customBlockedPackages
+        if (PrivacyBlocklist.isBlocked(activePkg, customBlocked)) {
+            clearSnapshotCache()
+            return emptyList()
+        }
+        val now = System.currentTimeMillis()
+        if (lastNodes.isNotEmpty() && now - lastTreeTimestampMs < maxAgeMs) {
+            return lastNodes
+        }
+        val root = runCatching { rootInActiveWindow }.getOrNull()
+        val pruned = ScreenTreePruner.prune(root, activePkg.orEmpty())
+        lastNodes = pruned.nodes
+        lastNodeRefs = pruned.nodeRefs
+        lastTreeTimestampMs = now
+        return pruned.nodes
+    }
 
     suspend fun captureManualSnapshot(includeScreenshot: Boolean): ScreenSnapshot {
         val activePkg = getActivePackageName()
@@ -93,9 +120,14 @@ class JarvisAccessibilityService : AccessibilityService() {
         val pruned = ScreenTreePruner.prune(root, activePkg.orEmpty())
         lastNodes = pruned.nodes
         lastNodeRefs = pruned.nodeRefs
+        lastTreeTimestampMs = System.currentTimeMillis()
 
         val jpegBase64 = if (includeScreenshot) {
-            ScreenshotHelper.captureDownscaledJpegBase64(this)
+            ScreenshotHelper.captureDownscaledJpegBase64(
+                service = this,
+                maxLongEdgePx = AppConstants.SCREENSHOT_MAX_LONG_EDGE_PX,
+                jpegQuality = AppConstants.SCREENSHOT_JPEG_QUALITY
+            )
         } else {
             null
         }
@@ -107,6 +139,42 @@ class JarvisAccessibilityService : AccessibilityService() {
             screenshotJpegBase64 = jpegBase64,
             blockedReason = null
         )
+    }
+
+    /**
+     * Captures a compact frame (max 640px, 55% quality) strictly for user-enabled Live Eye mode.
+     * Refuses capture whenever a blocklisted banking/UPI/password app is in the foreground.
+     */
+    suspend fun captureLiveEyeFrame(): String? {
+        val activePkg = getActivePackageName()
+        val customBlocked = ServiceLocator.settingsRepository.current.customBlockedPackages
+        if (PrivacyBlocklist.isBlocked(activePkg, customBlocked)) {
+            return null
+        }
+        return ScreenshotHelper.captureDownscaledJpegBase64(
+            service = this,
+            maxLongEdgePx = AppConstants.LIVE_EYE_MAX_EDGE_PX,
+            jpegQuality = AppConstants.LIVE_EYE_JPEG_QUALITY
+        )
+    }
+
+    /**
+     * Used by 1-tap Banking Mode (Pause) so banking/UPI apps open cleanly without Accessibility active.
+     */
+    fun disableForBankingMode() {
+        clearSnapshotCache()
+        ServiceLocator.confirmationGate.clearAll()
+        ServiceLocator.accessibilityBridge.detach(this)
+        runCatching { disableSelf() }
+    }
+
+    fun clickNodeById(nodeId: Int): Boolean {
+        val node = lastNodeRefs[nodeId] ?: return false
+        if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            return true
+        }
+        val parent = node.parent
+        return parent != null && parent.isClickable && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     fun performGlobalBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)

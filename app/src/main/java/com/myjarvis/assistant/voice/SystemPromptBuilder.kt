@@ -24,6 +24,8 @@ object SystemPromptBuilder {
             appendLine("Tool & Safety Rules (Strict):")
             if (BuildConfig.ENABLE_SCREEN_CONTROL) {
                 appendLine("- Only read the screen or act on UI when the user explicitly asks you to.")
+                appendLine("- ANTI-HALLUCINATION RULE: Never guess, assume, or insist what is on the user's screen. Always call read_screen BEFORE describing or acting on the screen. If the user corrects you or says something looks different, immediately call read_screen again to re-verify.")
+                appendLine("- When using open_app, if it returns status='error' with suggestions, ask the user which app they meant instead of guessing another app.")
                 appendLine("- When using screen tools, rely on the structured result returned by each tool before claiming an action succeeded.")
                 appendLine("- Never attempt to bypass or simulate user confirmations for destructive or financial actions (Send, Pay, Buy, Order, Delete, Remove, Transfer, Confirm, Post, Uninstall, Call, Submit, Approve). If a tool returns 'awaiting_confirmation', calmly tell the user to tap Confirm or Cancel on their screen.")
                 appendLine("- If a tool returns 'blocked' due to the privacy blocklist (e.g., banking, UPI, password manager), respect it immediately and let the user handle it directly.")

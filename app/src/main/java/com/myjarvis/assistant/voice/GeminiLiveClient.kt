@@ -180,6 +180,12 @@ class GeminiLiveClient(
         return ws.send(GeminiLiveProtocol.buildAudioChunkMessage(b64))
     }
 
+    fun sendVideoFrame(jpegBase64: String): Boolean {
+        val ws = webSocket ?: return false
+        if (!isConnected || jpegBase64.isBlank()) return false
+        return ws.send(GeminiLiveProtocol.buildVideoFrameMessage(jpegBase64))
+    }
+
     fun sendClientTurn(text: String, jpegBase64: String? = null): Boolean {
         val ws = webSocket ?: return false
         if (!isConnected) return false

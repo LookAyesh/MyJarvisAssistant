@@ -14,14 +14,17 @@ import kotlin.coroutines.resume
 import kotlin.math.max
 
 /**
- * Manual-trigger screenshot helper.
+ * Manual-trigger and Live Eye screenshot helper.
  * Uses AccessibilityService.takeScreenshot() on API 30+, returning null gracefully on API 26-29.
- * Downscales long edge to <= 1024px and compresses to JPEG ~70% to minimize payload and latency.
  */
 object ScreenshotHelper {
     private val executor = Executors.newSingleThreadExecutor()
 
-    suspend fun captureDownscaledJpegBase64(service: AccessibilityService): String? {
+    suspend fun captureDownscaledJpegBase64(
+        service: AccessibilityService,
+        maxLongEdgePx: Int = AppConstants.SCREENSHOT_MAX_LONG_EDGE_PX,
+        jpegQuality: Int = AppConstants.SCREENSHOT_JPEG_QUALITY
+    ): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return null
         }
@@ -32,7 +35,7 @@ object ScreenshotHelper {
                     executor,
                     object : AccessibilityService.TakeScreenshotCallback {
                         override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
-                            val encoded = encodeScreenshot(screenshot)
+                            val encoded = encodeScreenshot(screenshot, maxLongEdgePx, jpegQuality)
                             if (cont.isActive) cont.resume(encoded)
                         }
 
@@ -49,7 +52,11 @@ object ScreenshotHelper {
         }
     }
 
-    private fun encodeScreenshot(screenshot: AccessibilityService.ScreenshotResult): String? {
+    private fun encodeScreenshot(
+        screenshot: AccessibilityService.ScreenshotResult,
+        maxLongEdgePx: Int,
+        jpegQuality: Int
+    ): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val hwBuffer = screenshot.hardwareBuffer
         var wrapped: Bitmap? = null
@@ -59,8 +66,8 @@ object ScreenshotHelper {
             wrapped = Bitmap.wrapHardwareBuffer(hwBuffer, screenshot.colorSpace) ?: return null
             software = wrapped.copy(Bitmap.Config.ARGB_8888, false) ?: return null
             val maxEdge = max(software.width, software.height)
-            val targetBitmap = if (maxEdge > AppConstants.SCREENSHOT_MAX_LONG_EDGE_PX) {
-                val scale = AppConstants.SCREENSHOT_MAX_LONG_EDGE_PX.toFloat() / maxEdge.toFloat()
+            val targetBitmap = if (maxEdge > maxLongEdgePx) {
+                val scale = maxLongEdgePx.toFloat() / maxEdge.toFloat()
                 val newW = (software.width * scale).toInt().coerceAtLeast(1)
                 val newH = (software.height * scale).toInt().coerceAtLeast(1)
                 scaled = Bitmap.createScaledBitmap(software, newW, newH, true)
@@ -69,7 +76,7 @@ object ScreenshotHelper {
                 software
             }
             val out = ByteArrayOutputStream()
-            targetBitmap.compress(Bitmap.CompressFormat.JPEG, AppConstants.SCREENSHOT_JPEG_QUALITY, out)
+            targetBitmap.compress(Bitmap.CompressFormat.JPEG, jpegQuality.coerceIn(30, 95), out)
             Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
         } catch (t: Throwable) {
             SafeLogger.w("Screenshot", "Failed encoding screenshot: ${t.javaClass.simpleName}")

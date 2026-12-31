@@ -51,6 +51,19 @@ object GeminiLiveProtocol {
                             )
                         )
                     )
+                    .put(
+                        "thinkingConfig",
+                        JSONObject().put("thinkingBudget", 0)
+                    )
+            )
+            .put(
+                "realtimeInputConfig",
+                JSONObject().put(
+                    "automaticActivityDetection",
+                    JSONObject()
+                        .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
+                        .put("silenceDurationMs", 380)
+                )
             )
             .put(
                 "systemInstruction",
@@ -73,12 +86,22 @@ object GeminiLiveProtocol {
         return JSONObject().put(
             "realtimeInput",
             JSONObject().put(
-                "mediaChunks",
-                JSONArray().put(
-                    JSONObject()
-                        .put("mimeType", "audio/pcm;rate=16000")
-                        .put("data", pcmBase64)
-                )
+                "audio",
+                JSONObject()
+                    .put("mimeType", "audio/pcm;rate=16000")
+                    .put("data", pcmBase64)
+            )
+        ).toString()
+    }
+
+    fun buildVideoFrameMessage(jpegBase64: String): String {
+        return JSONObject().put(
+            "realtimeInput",
+            JSONObject().put(
+                "video",
+                JSONObject()
+                    .put("mimeType", "image/jpeg")
+                    .put("data", jpegBase64)
             )
         ).toString()
     }

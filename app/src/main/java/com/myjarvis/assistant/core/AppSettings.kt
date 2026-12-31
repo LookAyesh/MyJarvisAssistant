@@ -76,6 +76,26 @@ val DEFAULT_ACCENT_PRESETS = listOf(
     AccentPreset("indigo", "Deep Indigo", 0xFF818CF8)
 )
 
+enum class AudioOutputMode(val label: String) {
+    SPEAKER("Speaker"),
+    EARPIECE("Earpiece"),
+    AUTO_BLUETOOTH("Auto")
+}
+
+enum class CompanionStyle(val label: String, val subtitle: String) {
+    CYBER_ORB("Cyber Orb", "Glowing plasma core"),
+    DOG_3D("Buddy Dog", "Layered 3D-style pup"),
+    CAT_3D("Neko Cat", "Layered 3D-style cat"),
+    VISOR_BOT("Visor Bot", "Futuristic visor droid"),
+    AUDIO_WAVE("Audio Wave", "Minimal equalizer ring"),
+    CUSTOM("Custom", "Your gallery companion")
+}
+
+enum class OverlayStyle(val label: String) {
+    CIRCULAR_COMPANION("Floating Companion"),
+    MINIMAL_PILL("Minimal Pill")
+}
+
 @Immutable
 data class AppSettings(
     // Onboarding
@@ -85,7 +105,9 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val accentHex: Long = 0xFF38BDF8,
     val visualizerStyle: VisualizerStyle = VisualizerStyle.ORB,
-    val glowIntensity: Float = 0.72f,
+    val companionStyle: CompanionStyle = CompanionStyle.CYBER_ORB,
+    val customCompanionPath: String = "",
+    val glowIntensity: Float = 0.78f,
     val visualizerSize: Float = 1.0f,
     val reduceMotion: Boolean = false,
     val hapticFeedbackEnabled: Boolean = true,
@@ -93,10 +115,14 @@ data class AppSettings(
     val startupGreeting: Boolean = true,
     val densityMode: DensityMode = DensityMode.COMFORTABLE,
 
-    // Floating pill customization
+    // Audio routing (loudspeaker by default for hands-free companion calls)
+    val audioOutputMode: AudioOutputMode = AudioOutputMode.SPEAKER,
+
+    // Floating overlay customization
     val floatingPillEnabled: Boolean = false,
+    val overlayStyle: OverlayStyle = OverlayStyle.CIRCULAR_COMPANION,
     val pillSize: Float = 1.0f,
-    val pillOpacity: Float = 0.92f,
+    val pillOpacity: Float = 0.94f,
     val pillAutoFade: Boolean = true,
     val pillEdgeSnap: PillEdgeSnap = PillEdgeSnap.NEAREST,
     val pillShowReadScreen: Boolean = true,

@@ -134,13 +134,13 @@ fun JarvisTheme(
 private fun customDarkScheme(accent: Color, onAccent: Color) = darkColorScheme(
     primary = accent,
     onPrimary = onAccent,
-    secondary = accent.copy(alpha = 0.85f),
-    background = Color(0xFF0A0F1A),
-    surface = Color(0xFF111827),
-    surfaceVariant = Color(0xFF1B2436),
-    onBackground = Color(0xFFE5ECF4),
-    onSurface = Color(0xFFE5ECF4),
-    onSurfaceVariant = Color(0xFF94A3B8),
+    secondary = Color(0xFF818CF8),
+    background = Color(0xFF05070E),
+    surface = Color(0xFF0E1424),
+    surfaceVariant = Color(0xFF161F35),
+    onBackground = Color(0xFFF1F5FB),
+    onSurface = Color(0xFFEAF0FA),
+    onSurfaceVariant = Color(0xFF94A3BD),
     error = Color(0xFFFB7185)
 )
 

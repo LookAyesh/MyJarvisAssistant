@@ -46,6 +46,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val sessionState = controller.sessionState
     val audioLevel = controller.audioLevel
     val isMuted = controller.isMuted
+    val liveEyeEnabled = controller.liveEyeEnabled
+    val liveEyePausedForPrivacy = controller.liveEyePausedForPrivacy
     val isUsingRestFallback = controller.isUsingRestFallback
     val activeModel = controller.activeModel
     val voiceError = controller.error
@@ -313,6 +315,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _toastMessage.value = "Encrypted conversation memory cleared."
     }
 
+    fun selectCompanion(style: com.myjarvis.assistant.core.CompanionStyle) {
+        settingsRepo.update { it.copy(companionStyle = style) }
+    }
+
+    fun saveCustomCompanion(uri: Uri) {
+        viewModelScope.launch {
+            com.myjarvis.assistant.core.CustomCompanionStore.saveFromUri(ctx, uri)
+                .onSuccess { path ->
+                    settingsRepo.update {
+                        it.copy(
+                            companionStyle = com.myjarvis.assistant.core.CompanionStyle.CUSTOM,
+                            customCompanionPath = path
+                        )
+                    }
+                    _toastMessage.value = "Custom companion saved privately."
+                }
+                .onFailure {
+                    _toastMessage.value = "Could not load selected image."
+                }
+        }
+    }
+
+    fun setAudioOutputMode(mode: com.myjarvis.assistant.core.AudioOutputMode) {
+        controller.applyAudioOutputMode(mode)
+        _toastMessage.value = "Audio output: ${mode.label}"
+    }
+
+    fun bankingModePause() {
+        controller.bankingModePause()
+        refreshPermissions()
+        _toastMessage.value = "Banking Mode active — voice, overlay & Accessibility paused."
+    }
+
     fun addBlockedPackage(pkg: String) {
         val clean = pkg.trim().lowercase()
         if (clean.isEmpty() || !clean.contains('.')) {
@@ -345,6 +380,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) {
             ctx.stopService(Intent(ctx, FloatingPillService::class.java))
         }
+        com.myjarvis.assistant.core.CustomCompanionStore.clearAll(ctx)
         memoryStore.clear()
         clearPendingShare()
         securePrefs.wipeAll()

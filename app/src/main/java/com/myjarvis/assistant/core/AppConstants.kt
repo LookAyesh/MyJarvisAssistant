@@ -30,19 +30,23 @@ object AppConstants {
         "Zephyr"
     )
 
-    // Audio formats required by Gemini Live API
+    // Audio formats required by Gemini Live API (40ms chunks for ultra-low latency)
     const val AUDIO_INPUT_SAMPLE_RATE = 16_000
     const val AUDIO_OUTPUT_SAMPLE_RATE = 24_000
-    const val AUDIO_CHUNK_MS = 100
+    const val AUDIO_CHUNK_MS = 40
 
     // Safety limits for tool execution
     const val MAX_CONSECUTIVE_ACTIONS = 10
     const val TOOL_STEP_TIMEOUT_MS = 5_000L
     const val CONFIRMATION_TTL_MS = 60_000L
+    const val TREE_CACHE_TTL_MS = 1_500L
 
     // Vision payload bounds
     const val SCREENSHOT_MAX_LONG_EDGE_PX = 1024
     const val SCREENSHOT_JPEG_QUALITY = 70
+    const val LIVE_EYE_INTERVAL_MS = 1_500L
+    const val LIVE_EYE_MAX_EDGE_PX = 640
+    const val LIVE_EYE_JPEG_QUALITY = 55
     const val MAX_PRUNED_NODES = 120
     const val MAX_SCREEN_TEXT_CHARS = 8_000
 
@@ -57,6 +61,7 @@ object AppConstants {
     const val ACTION_START_VOICE = "com.myjarvis.assistant.action.START_VOICE"
     const val ACTION_STOP_VOICE = "com.myjarvis.assistant.action.STOP_VOICE"
     const val ACTION_READ_SCREEN = "com.myjarvis.assistant.action.READ_SCREEN"
+    const val ACTION_BANKING_PAUSE = "com.myjarvis.assistant.action.BANKING_PAUSE"
     const val ACTION_KILL_ALL = "com.myjarvis.assistant.action.KILL_ALL"
     const val ACTION_HIDE_PILL_FOR_SETTINGS = "com.myjarvis.assistant.action.HIDE_PILL_FOR_SETTINGS"
     const val ACTION_SHOW_PILL = "com.myjarvis.assistant.action.SHOW_PILL"
