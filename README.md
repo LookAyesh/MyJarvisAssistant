@@ -2,10 +2,40 @@
 
 A clean, original, privacy-first Android AI Voice & Screen Companion built from scratch in **Kotlin + Jetpack Compose (Material 3)** with **Gradle Kotlin DSL**.
 
+<p align="left">
+  <a href="https://github.com/LookAyesh/MyJarvisAssistant/releases/latest">
+    <img alt="Download Full APK" src="https://img.shields.io/badge/Download%20Full%20APK-Voice%20%2B%20Screen%20%2B%20PDF-38BDF8?style=for-the-badge&logo=android&logoColor=white" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/LookAyesh/MyJarvisAssistant/releases/latest">
+    <img alt="Download VoiceLite APK" src="https://img.shields.io/badge/Download%20VoiceLite%20APK-Voice%20%2B%20PDF%20Only-34D399?style=for-the-badge&logo=android&logoColor=white" />
+  </a>
+</p>
+
+- **Full APK (`com.myjarvis.assistant`)**: Voice + Manual Screen Control (Accessibility + Floating Pill) + PDF Reader + Live Web/News/Wiki Lookup.
+- **VoiceLite APK (`com.myjarvis.assistant.voicelite`)**: Voice + PDF Reader + Live Web/News/Wiki Lookup **only** — strips `SYSTEM_ALERT_WINDOW`, `FloatingPillService`, and `JarvisAccessibilityService` completely (zero Accessibility warnings).
+
+## What's New in v1.1.0
+- **Live Web, News & Wikipedia Tool (No API Key Needed):** `lookup_web` (DuckDuckGo Instant Answer), `lookup_news` (Google News RSS via safe `XmlPullParser`), and `lookup_wiki` (Wikipedia REST summary) with strict HTTPS, 5s timeout, 128 KB response cap, `<untrusted_web_data>` prompt-injection delimiters, and a **Live Web Lookup** Settings toggle (default ON).
+- **`voiceLite` Product Flavor:** Zero Accessibility / Overlay APK built alongside `full` in GitHub Actions.
+- **Quick-Action Chips:** Flavor-adapted 1-tap chips on `HomeVoiceScreen` (`Read Screen`, `Summarize PDF`, `Today's News`, `Ask Anything` in `full`; `Summarize PDF`, `Today's News`, `Translate`, `Ask Anything` in `voiceLite`).
+- **Share-to-MyJarvis (`ACTION_SEND`):** Share text or screenshots from any app directly to MyJarvis to explain or summarize.
+- **Encrypted Short-Term Conversation Memory:** Saves the last 8 turns encrypted with `AndroidKeyStore` (`AES/GCM/NoPadding`), excluded from backup, restored on Gemini Live reconnect, and wiped on Clear Memory or Reset.
+- **On-Device ML Kit OCR Fallback:** Extracts English & Devanagari/Hindi text from scanned PDFs before falling back to Vision JPEGs.
+- **Automated Dual-APK Releases:** GitHub Actions builds, tests, checksums, and attaches both `MyJarvis-Full-v<version>.apk` and `MyJarvis-VoiceLite-v<version>.apk` (+ `.sha256` files).
+
 ## Screenshots
 | Onboarding | Live Voice | Settings Studio | PDF Reader |
 | :---: | :---: | :---: | :---: |
 | ![OnboardingScreen](docs/screenshots/preview_onboarding.png) | ![HomeVoiceScreen](docs/screenshots/preview_home_voice.png) | ![SettingsScreen](docs/screenshots/preview_settings.png) | ![PdfReaderScreen](docs/screenshots/preview_pdf_reader.png) |
+
+## Install on Android (4 Steps)
+1. **Download APK** — Open [Releases (Latest)](https://github.com/LookAyesh/MyJarvisAssistant/releases/latest) and pick **Full** or **VoiceLite**.
+2. **Allow unknown apps** — Tap the downloaded APK and grant "Install unknown apps" for your browser/file manager once.
+3. **Paste Gemini API key** — Open the app, enter your key from Google AI Studio (`aistudio.google.com/apikey`), and tap **Test & Save** (stored encrypted in `AndroidKeyStore`).
+4. **Full APK only (Android 13–16 Restricted Settings):** If Accessibility is grayed out, open **Settings → Apps → MyJarvis → `⋮` → Allow restricted settings**, confirm your PIN/fingerprint, then toggle **MyJarvis Screen Companion** ON.
+
+---
 
 ## Key Features
 - **Real-Time Duplex Voice Engine (Gemini Live API)**
@@ -16,24 +46,23 @@ A clean, original, privacy-first Android AI Voice & Screen Companion built from 
 - **Buttery Smooth Motion & Customization Studio**
   - Physics-based `spring()` transitions, `@Immutable` UI state, `derivedStateOf`, `graphicsLayer`, and GPU-friendly 60/120 fps `Canvas` visualizer (Orb, Waveform, Concentric Rings, Minimal Dot) driven by smoothed RMS amplitude.
   - Live themes (Dynamic Material You on Android 12+, AMOLED Black, Dark, Light), accent presets + custom hex color picker, glow/size sliders, font/bubble density, haptics toggle, Reduce Motion toggle.
-  - Draggable floating pill overlay with velocity-aware damped spring snap-to-edge physics, customizable size/opacity/auto-fade/buttons, Quick Settings Tile, and 1-tap Kill Switch.
+  - Draggable floating pill overlay (`full` flavor) with velocity-aware damped spring snap-to-edge physics, customizable size/opacity/auto-fade/buttons, Quick Settings Tile, and 1-tap Kill Switch.
   - Persona presets (Friendly Friend, Concise Pro, Tutor, Hinglish Buddy), custom system prompt, assistant name, voice selector, language preference (English/Hindi/Hinglish/Auto), and response length.
 - **Safety & Privacy Architecture**
-  - Minimal permissions only (`INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `SYSTEM_ALERT_WINDOW`, `WAKE_LOCK`). No SMS, contacts, call logs, broad storage, install-packages, or notification-listener permissions.
-  - `AndroidKeyStore` `AES/GCM/NoPadding` encrypted API key storage (fresh random IV per write, zero plaintext fallback, redacting logger).
+  - Minimal permissions only (`INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `WAKE_LOCK`, plus `SYSTEM_ALERT_WINDOW` in `full` only). No SMS, contacts, call logs, broad storage, install-packages, or notification-listener permissions.
+  - `AndroidKeyStore` `AES/GCM/NoPadding` encrypted API key and short-term memory storage (fresh random IV per write, zero plaintext fallback, redacting logger).
   - Fail-closed privacy blocklist (banking, UPI, payment apps, password managers, authenticators, system security packages + user-editable additions).
-  - Password/PIN node skipping, regex masking for OTPs/cards/CVVs/PINs/API tokens, `<untrusted_screen_text>` prompt-injection delimiters, 10-action per-session limit, 5-second step timeout, and single-use expiring human confirmation gate for destructive/financial verbs.
+  - Password/PIN node skipping, regex masking for OTPs/cards/CVVs/PINs/API tokens, `<untrusted_screen_text>` and `<untrusted_web_data>` prompt-injection delimiters, 10-action per-session limit, 5-second step timeout, and single-use expiring human confirmation gate for destructive/financial verbs.
   - Manifest hardened (`allowBackup="false"`, `usesCleartextTraffic="false"`, strict `network_security_config.xml`).
 - **Zero-Permission PDF & Document Reader**
-  - Uses Android's `ACTION_OPEN_DOCUMENT` picker, `PdfRenderer` visual previews, and bounded pure-Kotlin PDF text stream extraction (no storage permissions).
+  - Uses Android's `ACTION_OPEN_DOCUMENT` picker, `PdfRenderer` visual previews, bounded pure-Kotlin PDF text extraction, and on-device ML Kit OCR (English + Devanagari/Hindi) before falling back to Vision JPEGs.
 
 ---
 
-## Building & Signing a Release APK Locally
+## Building & Signing Locally
 
 Keep your release keystore **outside** this repository (`.gitignore` already blocks `*.jks`, `*.keystore`, `key.properties`, and `.env`).
 
-### 1. Generate your local release keystore (`keytool`)
 ```bash
 mkdir -p ~/android-keys
 keytool -genkeypair -v \
@@ -44,57 +73,26 @@ keytool -genkeypair -v \
   -validity 10000
 ```
 
-### 2. Sign your release APK
-Option A — Build unsigned release APK, then sign with `apksigner`:
+Build both flavors locally:
 ```bash
-./gradlew assembleRelease
-$ANDROID_HOME/build-tools/35.0.0/apksigner sign \
-  --ks ~/android-keys/myjarvis-release.jks \
-  --ks-key-alias myjarvis \
-  --out app/build/outputs/apk/release/MyJarvis-release-signed.apk \
-  app/build/outputs/apk/release/app-release-unsigned.apk
-$ANDROID_HOME/build-tools/35.0.0/apksigner verify \
-  app/build/outputs/apk/release/MyJarvis-release-signed.apk
+./gradlew testFullDebugUnitTest testVoiceLiteDebugUnitTest
+./gradlew lintFullDebug
+./gradlew assembleFullDebug assembleVoiceLiteDebug
 ```
 
-Option B — Configure local signing in Gradle using environment variables (never commit passwords!).
-
----
-
-## Installing on Your Phone
-
-### Via ADB
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-*(Or replace with your signed release APK path.)*
-
-### Standard APK Install
-Copy the APK to your device, tap it in your file manager, and allow installation from that source once.
-
----
-
-## Enabling Accessibility on Android 13–16 (Restricted Settings)
-
-When sideloaded (not installed from an app store), Android disables Accessibility toggles until you explicitly allow Restricted Settings:
-
-1. Open **Settings → Apps → MyJarvis** (or tap **Restricted Settings Guide → Open App Info** inside the app — any floating pill overlay is auto-hidden first).
-2. Tap the **⋮** menu in the top-right corner.
-3. Tap **Allow restricted settings** and verify with your PIN / fingerprint.
-4. Go back to **Settings → Accessibility → MyJarvis Screen Companion** and toggle it **ON**.
+For automated signed releases on GitHub Actions, optionally add repository secrets:
+`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. (If unset, the workflow cleanly falls back to debug APKs.)
 
 ---
 
 ## Verification & Physical-Device Testing Notes
-
-- **Verified build & security checks:**
-  - `./gradlew testDebugUnitTest`: **22/22 passed** (`PrivacyBlocklistTest`: 6, `SensitiveTextMaskerTest`: 5, `ConfirmationGateTest`: 5, `GeminiModelDiscoveryTest`: 3, `PromptInjectionGuardTest`: 3).
-  - `./gradlew lintDebug`: **0 errors**, 23 non-critical warnings (primarily `UseKtx` style suggestions, `OldTargetApi` for `targetSdk = 35`, API 30/33 XML attributes, and `ObsoleteSdkInt` on `mipmap-anydpi-v26`).
-  - `./gradlew assembleDebug`: Built `app/build/outputs/apk/debug/app-debug.apk` (17 MB).
-  - `aapt2 dump permissions` & merged manifest audit: confirmed only the 9 minimal requested permissions (plus AndroidX's internal `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), zero forbidden permissions, `allowBackup="false"`, `usesCleartextTraffic="false"`, and zero hardcoded API keys.
+- **Verified build & security checks (`v1.1.0`):**
+  - `./gradlew testFullDebugUnitTest testVoiceLiteDebugUnitTest`: **30/30 passed on both flavors** (0 failures, 0 errors, 0 skipped across 7 test suites).
+  - `./gradlew lintFullDebug`: **0 errors**, 31 non-critical warnings.
+  - `./gradlew assembleFullDebug assembleVoiceLiteDebug`: Built `app-full-debug.apk` (19 MB) and `app-voiceLite-debug.apk` (19 MB).
+  - `aapt2 dump permissions` & merged manifest audit: **zero** forbidden permissions leaked (including from ML Kit OCR); `voiceLite` completely strips `SYSTEM_ALERT_WINDOW`, `FloatingPillService`, and `JarvisAccessibilityService`; both enforce `allowBackup="false"` and `usesCleartextTraffic="false"`; zero `ClipboardManager`, `System.load`, or hardcoded API keys.
 - **Recommended checks on a real phone:**
-  - Hardware acoustic echo cancellation / barge-in behavior on speakerphone vs Bluetooth headsets (varies by OEM HAL).
-  - OEM background battery managers (Xiaomi MIUI/HyperOS, Samsung One UI, Oppo/OnePlus/Vivo) may pause the floating pill overlay when swiped from recents unless set to "Unrestricted".
-  - `takeScreenshot()` behavior on Android 11+ (API 30+) vs tree-only fallback on Android 8–10 (API 26–29).
-  - Live API latency and quota behavior with your personal Google AI Studio API key.
-  - Scanned/image-only PDFs and Devanagari/Hindi font rendering inside `PdfRenderer`.
+  - Hardware acoustic echo cancellation / barge-in behavior on speakerphone vs Bluetooth headsets.
+  - OEM background battery managers keeping the floating pill overlay alive (`full` flavor).
+  - Scanned English & Hindi/Devanagari PDF OCR via Play Services ML Kit model download on first run.
+  - Live Web Lookup connectivity (Wikipedia, DuckDuckGo, Google News RSS) and Gemini Live latency/quota with your own API key.

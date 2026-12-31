@@ -42,6 +42,9 @@ class SafeToolExecutor(
     }
 
     private suspend fun executeInternal(name: String, args: JSONObject): JSONObject {
+        if (!com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) {
+            return jsonResult("blocked", "Screen control is disabled in VoiceLite mode.")
+        }
         // read_screen does not mutate UI and resets budget only on user turn externally.
         if (name == "read_screen") {
             val service = bridge.getService()

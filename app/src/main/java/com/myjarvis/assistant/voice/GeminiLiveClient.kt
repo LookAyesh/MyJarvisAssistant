@@ -38,6 +38,8 @@ class GeminiLiveClient(
         modelName: String,
         systemInstruction: String,
         voiceName: String,
+        includeScreenTools: Boolean = true,
+        includeWebTools: Boolean = true,
         listener: GeminiLiveListener
     ) {
         disconnect()
@@ -55,7 +57,9 @@ class GeminiLiveClient(
                     val setupMsg = GeminiLiveProtocol.buildSetupMessage(
                         modelName = modelName,
                         systemInstruction = systemInstruction,
-                        voiceName = voiceName
+                        voiceName = voiceName,
+                        includeScreenTools = includeScreenTools,
+                        includeWebTools = includeWebTools
                     )
                     webSocket.send(setupMsg)
                     listener.onConnected()

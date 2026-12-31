@@ -13,12 +13,26 @@ android {
         applicationId = "com.myjarvis.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    flavorDimensions += "mode"
+    productFlavors {
+        create("full") {
+            dimension = "mode"
+            isDefault = true
+            buildConfigField("boolean", "ENABLE_SCREEN_CONTROL", "true")
+        }
+        create("voiceLite") {
+            dimension = "mode"
+            applicationIdSuffix = ".voicelite"
+            buildConfigField("boolean", "ENABLE_SCREEN_CONTROL", "false")
         }
     }
 
@@ -52,6 +66,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -92,10 +107,16 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+
+    // On-device ML Kit OCR fallback (English + Devanagari/Hindi) for scanned PDFs
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition-devanagari:16.0.1")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.org.json)
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
 }

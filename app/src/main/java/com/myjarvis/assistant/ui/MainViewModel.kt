@@ -36,6 +36,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         get() = getApplication<Application>()
     val settingsRepo = ServiceLocator.settingsRepository
     val securePrefs = ServiceLocator.securePreferences
+    val memoryStore = ServiceLocator.conversationMemoryStore
     val controller = ServiceLocator.assistantController
     val accessibilityBridge = ServiceLocator.accessibilityBridge
     val confirmationGate: ConfirmationGate = ServiceLocator.confirmationGate
@@ -69,6 +70,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val pdfPageBitmap: StateFlow<Bitmap?> = _pdfPageBitmap.asStateFlow()
     private var currentPageJpegBase64: String? = null
 
+    private val _pendingShare = MutableStateFlow<PendingShareUiState?>(null)
+    val pendingShare: StateFlow<PendingShareUiState?> = _pendingShare.asStateFlow()
+    private var pendingShareImageJpegBase64: String? = null
+
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
@@ -77,7 +82,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshPermissions() {
         _permissions.value = readPermissions()
         _hasSavedApiKey.value = securePrefs.hasApiKey()
-        if (pillHiddenForSettings) {
+        if (com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL && pillHiddenForSettings) {
             pillHiddenForSettings = false
             if (settings.value.floatingPillEnabled && _permissions.value.overlayGranted) {
                 sendPillAction(AppConstants.ACTION_SHOW_PILL)
@@ -98,8 +103,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             true
         }
-        val overlay = Settings.canDrawOverlays(ctx)
-        val a11y = accessibilityBridge.isConnected.value || isAccessibilityEnabledInSettings()
+        val overlay = if (com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) {
+            Settings.canDrawOverlays(ctx)
+        } else {
+            false
+        }
+        val a11y = if (com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) {
+            accessibilityBridge.isConnected.value || isAccessibilityEnabledInSettings()
+        } else {
+            false
+        }
         return PermissionChecklist(
             microphoneGranted = mic,
             notificationsGranted = notif,
@@ -173,6 +186,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setFloatingPillEnabled(enabled: Boolean) {
+        if (!com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) return
         if (enabled && !Settings.canDrawOverlays(ctx)) {
             _toastMessage.value = "Grant Overlay permission first to enable the floating pill."
             return
@@ -190,11 +204,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * tapjacking protection never blocks the user from toggling Accessibility.
      */
     fun openAccessibilitySettingsSafe() {
+        if (!com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) return
         hidePillTemporarily()
         IntentFallbacks.openAccessibilitySettings(ctx)
     }
 
     fun openOverlaySettingsSafe() {
+        if (!com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) return
         hidePillTemporarily()
         IntentFallbacks.openOverlaySettings(ctx)
     }
@@ -210,19 +226,91 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun hidePillTemporarily() {
-        if (settings.value.floatingPillEnabled) {
+        if (com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL && settings.value.floatingPillEnabled) {
             pillHiddenForSettings = true
             sendPillAction(AppConstants.ACTION_HIDE_PILL_FOR_SETTINGS)
         }
     }
 
     private fun sendPillAction(action: String) {
+        if (!com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) return
         runCatching {
             val intent = Intent(ctx, FloatingPillService::class.java).apply {
                 this.action = action
             }
             ctx.startService(intent)
         }
+    }
+
+    fun handleSharedText(rawText: String) {
+        val clean = rawText.trim().take(12_000)
+        if (clean.isEmpty()) return
+        pendingShareImageJpegBase64 = null
+        _pendingShare.value = PendingShareUiState(
+            text = clean,
+            hasImage = false,
+            label = clean.take(140)
+        )
+        _toastMessage.value = "Shared text ready to explain or summarize."
+    }
+
+    fun handleSharedImage(uri: Uri) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val bitmap = ctx.contentResolver.openInputStream(uri)?.use { stream ->
+                    android.graphics.BitmapFactory.decodeStream(stream)
+                } ?: error("Could not decode shared image.")
+                val maxEdge = maxOf(bitmap.width, bitmap.height).coerceAtLeast(1)
+                val scaled = if (maxEdge > AppConstants.SCREENSHOT_MAX_LONG_EDGE_PX) {
+                    val ratio = AppConstants.SCREENSHOT_MAX_LONG_EDGE_PX.toFloat() / maxEdge.toFloat()
+                    Bitmap.createScaledBitmap(
+                        bitmap,
+                        (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                        (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                        true
+                    )
+                } else {
+                    bitmap
+                }
+                val baos = java.io.ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, AppConstants.SCREENSHOT_JPEG_QUALITY, baos)
+                val b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+                if (scaled !== bitmap) runCatching { scaled.recycle() }
+                runCatching { bitmap.recycle() }
+                pendingShareImageJpegBase64 = b64
+                _pendingShare.value = PendingShareUiState(
+                    text = null,
+                    hasImage = true,
+                    label = "Shared image / screenshot attached"
+                )
+                _toastMessage.value = "Shared image ready to explain or summarize."
+            }.onFailure {
+                _toastMessage.value = "Unable to open shared image."
+            }
+        }
+    }
+
+    fun submitPendingShare(mode: String) {
+        val share = _pendingShare.value ?: return
+        val lang = settings.value.languagePreference.label
+        val prompt = if (share.hasImage) {
+            "$mode this shared image/screenshot clearly in $lang."
+        } else {
+            "$mode the following shared text clearly in $lang:\n${share.text.orEmpty()}"
+        }
+        val jpeg = pendingShareImageJpegBase64
+        clearPendingShare()
+        controller.sendTextPrompt(prompt, jpeg)
+    }
+
+    fun clearPendingShare() {
+        _pendingShare.value = null
+        pendingShareImageJpegBase64 = null
+    }
+
+    fun clearConversationMemory() {
+        controller.clearMemory()
+        _toastMessage.value = "Encrypted conversation memory cleared."
     }
 
     fun addBlockedPackage(pkg: String) {
@@ -254,7 +342,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteKeyAndResetAll() {
         controller.killAll()
-        ctx.stopService(Intent(ctx, FloatingPillService::class.java))
+        if (com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) {
+            ctx.stopService(Intent(ctx, FloatingPillService::class.java))
+        }
+        memoryStore.clear()
+        clearPendingShare()
         securePrefs.wipeAll()
         settingsRepo.resetAll()
         _hasSavedApiKey.value = false
@@ -262,7 +354,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _docState.value = DocumentUiState()
         _pdfPageBitmap.value = null
         currentPageJpegBase64 = null
-        _toastMessage.value = "API key deleted and all local settings reset."
+        _toastMessage.value = "API key, conversation memory, and all settings wiped."
     }
 
     fun loadDocument(uri: Uri) {

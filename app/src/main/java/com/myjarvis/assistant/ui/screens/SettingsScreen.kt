@@ -91,6 +91,7 @@ fun SettingsScreen(
     onOpenOverlaySettings: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onShowRestrictedDialog: () -> Unit,
+    onClearMemory: () -> Unit = {},
     onDeleteKeyAndReset: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -248,48 +249,50 @@ fun SettingsScreen(
             }
         }
 
-        // ── 2. FLOATING PILL CUSTOMIZATION ──────────────────────────────────
-        SectionCard("Floating Pill Overlay") {
-            SettingToggle(
-                "Enable Floating Pill",
-                "Manual-trigger draggable pill with velocity snap-to-edge",
-                settings.floatingPillEnabled
-            ) { enabled ->
-                hapticTick()
-                onTogglePill(enabled)
-            }
-            LabeledSlider(
-                label = "Pill Size",
-                value = settings.pillSize,
-                range = 0.75f..1.35f,
-                display = "${(settings.pillSize * 100).toInt()}%"
-            ) { v -> onUpdateSettings { it.copy(pillSize = v) } }
-            LabeledSlider(
-                label = "Pill Opacity",
-                value = settings.pillOpacity,
-                range = 0.35f..1f,
-                display = "${(settings.pillOpacity * 100).toInt()}%"
-            ) { v -> onUpdateSettings { it.copy(pillOpacity = v) } }
-
-            Text("Edge Snap Preference", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillEdgeSnap.entries.forEach { snap ->
-                    FilterChip(
-                        selected = settings.pillEdgeSnap == snap,
-                        onClick = { onUpdateSettings { it.copy(pillEdgeSnap = snap) } },
-                        label = { Text(snap.label) }
-                    )
+        // ── 2. FLOATING PILL CUSTOMIZATION (Full flavor only) ───────────────
+        if (com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) {
+            SectionCard("Floating Pill Overlay") {
+                SettingToggle(
+                    "Enable Floating Pill",
+                    "Manual-trigger draggable pill with velocity snap-to-edge",
+                    settings.floatingPillEnabled
+                ) { enabled ->
+                    hapticTick()
+                    onTogglePill(enabled)
                 }
-            }
+                LabeledSlider(
+                    label = "Pill Size",
+                    value = settings.pillSize,
+                    range = 0.75f..1.35f,
+                    display = "${(settings.pillSize * 100).toInt()}%"
+                ) { v -> onUpdateSettings { it.copy(pillSize = v) } }
+                LabeledSlider(
+                    label = "Pill Opacity",
+                    value = settings.pillOpacity,
+                    range = 0.35f..1f,
+                    display = "${(settings.pillOpacity * 100).toInt()}%"
+                ) { v -> onUpdateSettings { it.copy(pillOpacity = v) } }
 
-            SettingToggle("Idle Auto-Fade", "Fade pill opacity gently when inactive", settings.pillAutoFade) { v ->
-                onUpdateSettings { it.copy(pillAutoFade = v) }
-            }
-            SettingToggle("Show Read Screen Button", "Include quick manual screen read button", settings.pillShowReadScreen) { v ->
-                onUpdateSettings { it.copy(pillShowReadScreen = v) }
-            }
-            SettingToggle("Show Kill Switch Button", "Keep 1-tap emergency stop visible", settings.pillShowKillSwitch) { v ->
-                onUpdateSettings { it.copy(pillShowKillSwitch = v) }
+                Text("Edge Snap Preference", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillEdgeSnap.entries.forEach { snap ->
+                        FilterChip(
+                            selected = settings.pillEdgeSnap == snap,
+                            onClick = { onUpdateSettings { it.copy(pillEdgeSnap = snap) } },
+                            label = { Text(snap.label) }
+                        )
+                    }
+                }
+
+                SettingToggle("Idle Auto-Fade", "Fade pill opacity gently when inactive", settings.pillAutoFade) { v ->
+                    onUpdateSettings { it.copy(pillAutoFade = v) }
+                }
+                SettingToggle("Show Read Screen Button", "Include quick manual screen read button", settings.pillShowReadScreen) { v ->
+                    onUpdateSettings { it.copy(pillShowReadScreen = v) }
+                }
+                SettingToggle("Show Kill Switch Button", "Keep 1-tap emergency stop visible", settings.pillShowKillSwitch) { v ->
+                    onUpdateSettings { it.copy(pillShowKillSwitch = v) }
+                }
             }
         }
 
@@ -367,69 +370,101 @@ fun SettingsScreen(
 
         // ── 4. PRIVACY, BLOCKLIST & API KEY ─────────────────────────────────
         SectionCard("Privacy, Safety & API Key") {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    "Fail-closed blocklist (${PrivacyBlocklist.DEFAULT_BLOCKED_PACKAGES.size} built-in + ${settings.customBlockedPackages.size} custom)",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
+            SettingToggle(
+                "Live Web Lookup",
+                "Allow HTTPS Wikipedia, DuckDuckGo & Google News RSS lookups (wrapped as untrusted data)",
+                settings.liveWebLookupEnabled
+            ) { enabled ->
+                hapticTick()
+                onUpdateSettings { it.copy(liveWebLookupEnabled = enabled) }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            OutlinedButton(
+                onClick = {
+                    hapticTick()
+                    onClearMemory()
+                },
+                modifier = Modifier.fillMaxWidth()
             ) {
-                OutlinedTextField(
-                    value = newBlockedPkg,
-                    onValueChange = { newBlockedPkg = it },
-                    placeholder = { Text("com.example.bank") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = {
-                        onAddBlockedPackage(newBlockedPkg)
-                        newBlockedPkg = ""
-                    }
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add package")
-                }
-            }
-
-            if (settings.customBlockedPackages.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    settings.customBlockedPackages.sorted().forEach { pkg ->
-                        InputChip(
-                            selected = true,
-                            onClick = { onRemoveBlockedPackage(pkg) },
-                            label = { Text(pkg) },
-                            trailingIcon = { Icon(Icons.Rounded.Close, "Remove", Modifier.size(16.dp)) }
-                        )
-                    }
-                }
-            }
-
-            TextButton(onClick = { showDefaultBlocklist = !showDefaultBlocklist }) {
-                Text(if (showDefaultBlocklist) "Hide Built-in Protected Apps" else "View Built-in Protected Apps")
-            }
-            if (showDefaultBlocklist) {
-                Text(
-                    PrivacyBlocklist.DEFAULT_BLOCKED_PACKAGES.sorted().joinToString("\n"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("Clear Encrypted Conversation Memory")
             }
 
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Text("System Settings Shortcuts (auto-hides pill)", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpenAccessibilitySettings) { Text("Accessibility") }
-                OutlinedButton(onClick = onOpenOverlaySettings) { Text("Overlay") }
+            if (com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Fail-closed blocklist (${PrivacyBlocklist.DEFAULT_BLOCKED_PACKAGES.size} built-in + ${settings.customBlockedPackages.size} custom)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newBlockedPkg,
+                        onValueChange = { newBlockedPkg = it },
+                        placeholder = { Text("com.example.bank") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            onAddBlockedPackage(newBlockedPkg)
+                            newBlockedPkg = ""
+                        }
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Add package")
+                    }
+                }
+
+                if (settings.customBlockedPackages.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        settings.customBlockedPackages.sorted().forEach { pkg ->
+                            InputChip(
+                                selected = true,
+                                onClick = { onRemoveBlockedPackage(pkg) },
+                                label = { Text(pkg) },
+                                trailingIcon = { Icon(Icons.Rounded.Close, "Remove", Modifier.size(16.dp)) }
+                            )
+                        }
+                    }
+                }
+
+                TextButton(onClick = { showDefaultBlocklist = !showDefaultBlocklist }) {
+                    Text(if (showDefaultBlocklist) "Hide Built-in Protected Apps" else "View Built-in Protected Apps")
+                }
+                if (showDefaultBlocklist) {
+                    Text(
+                        PrivacyBlocklist.DEFAULT_BLOCKED_PACKAGES.sorted().joinToString("\n"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("System Settings Shortcuts (auto-hides pill)", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onOpenAccessibilitySettings) { Text("Accessibility") }
+                    OutlinedButton(onClick = onOpenOverlaySettings) { Text("Overlay") }
+                    OutlinedButton(onClick = onOpenNotificationSettings) { Text("Notifications") }
+                    OutlinedButton(onClick = onShowRestrictedDialog) { Text("Restricted Guide") }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Security, contentDescription = null, tint = Color(0xFF34D399))
+                    Text(
+                        "VoiceLite build: Accessibility, Overlay & screen reading are completely stripped.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF34D399)
+                    )
+                }
                 OutlinedButton(onClick = onOpenNotificationSettings) { Text("Notifications") }
-                OutlinedButton(onClick = onShowRestrictedDialog) { Text("Restricted Guide") }
             }
 
             HorizontalDivider(Modifier.padding(vertical = 4.dp))

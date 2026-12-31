@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -24,22 +25,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.QuestionAnswer
 import androidx.compose.material.icons.rounded.RemoveRedEye
-import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -47,8 +54,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,13 +69,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.myjarvis.assistant.BuildConfig
 import com.myjarvis.assistant.core.AppSettings
+import com.myjarvis.assistant.ui.PendingShareUiState
 import com.myjarvis.assistant.ui.components.ActiveIndicatorsRow
 import com.myjarvis.assistant.ui.components.VoiceVisualizer
 import com.myjarvis.assistant.ui.theme.LocalJarvisExtras
@@ -90,13 +101,17 @@ fun HomeVoiceScreen(
     transcript: List<TranscriptMessage>,
     accessibilityActive: Boolean,
     appBlocked: Boolean,
+    pendingShare: PendingShareUiState? = null,
     onToggleVoice: () -> Unit,
     onBargeIn: () -> Unit,
     onToggleMute: () -> Unit,
     onReadScreen: () -> Unit,
+    onTodaysNews: () -> Unit = {},
     onToggleTranscript: () -> Unit,
     onToggleFloatingPill: () -> Unit,
     onSendPrompt: (String) -> Unit,
+    onSubmitShare: (String) -> Unit = {},
+    onDismissShare: () -> Unit = {},
     onClearError: () -> Unit,
     onKillAll: () -> Unit,
     onOpenPdfReader: () -> Unit,
@@ -106,6 +121,7 @@ fun HomeVoiceScreen(
     val haptics = LocalHapticFeedback.current
     var promptText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val promptFocusRequester = remember { FocusRequester() }
 
     val isActive by remember(sessionState) {
         derivedStateOf {
@@ -237,7 +253,103 @@ fun HomeVoiceScreen(
             )
         }
 
-        // Quick Actions Row
+        // Share-to-MyJarvis card (when text or screenshot was shared from another app)
+        AnimatedVisibility(
+            visible = pendingShare != null,
+            enter = expandVertically(MotionSpecs.bouncySpring()) + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            pendingShare?.let { share ->
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Share, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text("Shared with ${settings.assistantName}", style = MaterialTheme.typography.labelLarge)
+                        }
+                        Text(
+                            share.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { onSubmitShare("Explain") }) { Text("Explain") }
+                            OutlinedButton(onClick = { onSubmitShare("Summarize") }) { Text("Summarize") }
+                            TextButton(onClick = onDismissShare) { Text("Dismiss") }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Compact Flavor-Adapted Quick-Action Chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+        ) {
+            if (BuildConfig.ENABLE_SCREEN_CONTROL) {
+                AssistChip(
+                    onClick = {
+                        if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onReadScreen()
+                    },
+                    label = { Text("Read Screen") },
+                    leadingIcon = { Icon(Icons.Rounded.RemoveRedEye, null, Modifier.size(16.dp)) }
+                )
+            }
+            AssistChip(
+                onClick = {
+                    if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenPdfReader()
+                },
+                label = { Text("Summarize PDF") },
+                leadingIcon = { Icon(Icons.Rounded.Description, null, Modifier.size(16.dp)) }
+            )
+            AssistChip(
+                onClick = {
+                    if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onTodaysNews()
+                },
+                label = { Text("Today's News") },
+                leadingIcon = { Icon(Icons.Rounded.Newspaper, null, Modifier.size(16.dp)) }
+            )
+            if (!BuildConfig.ENABLE_SCREEN_CONTROL) {
+                AssistChip(
+                    onClick = {
+                        if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        promptText = "Translate to ${settings.languagePreference.label}: "
+                        runCatching { promptFocusRequester.requestFocus() }
+                    },
+                    label = { Text("Translate") },
+                    leadingIcon = { Icon(Icons.Rounded.Translate, null, Modifier.size(16.dp)) }
+                )
+            }
+            AssistChip(
+                onClick = {
+                    if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    runCatching { promptFocusRequester.requestFocus() }
+                },
+                label = { Text("Ask Anything") },
+                leadingIcon = { Icon(Icons.Rounded.QuestionAnswer, null, Modifier.size(16.dp)) }
+            )
+        }
+
+        // Utility Toggles Row (Transcript + optional Pill)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
@@ -248,24 +360,17 @@ fun HomeVoiceScreen(
                 label = { Text("Transcript") },
                 leadingIcon = { Icon(Icons.Rounded.Subtitles, null, Modifier.size(16.dp)) }
             )
-            FilterChip(
-                selected = false,
-                onClick = {
-                    if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onReadScreen()
-                },
-                label = { Text("Read Screen") },
-                leadingIcon = { Icon(Icons.Rounded.RemoveRedEye, null, Modifier.size(16.dp)) }
-            )
-            FilterChip(
-                selected = settings.floatingPillEnabled,
-                onClick = {
-                    if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleFloatingPill()
-                },
-                label = { Text("Pill") },
-                leadingIcon = { Icon(Icons.Rounded.PictureInPictureAlt, null, Modifier.size(16.dp)) }
-            )
+            if (BuildConfig.ENABLE_SCREEN_CONTROL) {
+                FilterChip(
+                    selected = settings.floatingPillEnabled,
+                    onClick = {
+                        if (extras.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleFloatingPill()
+                    },
+                    label = { Text("Pill") },
+                    leadingIcon = { Icon(Icons.Rounded.PictureInPictureAlt, null, Modifier.size(16.dp)) }
+                )
+            }
         }
 
         // Collapsible Live Transcript
@@ -327,7 +432,9 @@ fun HomeVoiceScreen(
                 placeholder = { Text("Ask via text (or speak above)…") },
                 singleLine = true,
                 shape = RoundedCornerShape(999.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(promptFocusRequester)
             )
             FilledTonalIconButton(
                 enabled = promptText.isNotBlank(),

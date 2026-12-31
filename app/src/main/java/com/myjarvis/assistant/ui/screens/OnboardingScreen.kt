@@ -215,26 +215,34 @@ fun OnboardingScreen(
                     granted = permissions.notificationsGranted,
                     onClick = onRequestNotifications
                 )
-                ChecklistRow(
-                    icon = Icons.Rounded.Layers,
-                    title = "Floating Overlay",
-                    subtitle = "Manual draggable pill with Read Screen & Kill Switch",
-                    granted = permissions.overlayGranted,
-                    onClick = onOpenOverlaySettings
-                )
-                ChecklistRow(
-                    icon = Icons.Rounded.AccessibilityNew,
-                    title = "Accessibility (Optional)",
-                    subtitle = "Manual screen reading & user-confirmed taps only",
-                    granted = permissions.accessibilityGranted,
-                    onClick = onOpenAccessibilitySettings
-                )
+                if (com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL) {
+                    ChecklistRow(
+                        icon = Icons.Rounded.Layers,
+                        title = "Floating Overlay",
+                        subtitle = "Manual draggable pill with Read Screen & Kill Switch",
+                        granted = permissions.overlayGranted,
+                        onClick = onOpenOverlaySettings
+                    )
+                    ChecklistRow(
+                        icon = Icons.Rounded.AccessibilityNew,
+                        title = "Accessibility (Optional)",
+                        subtitle = "Manual screen reading & user-confirmed taps only",
+                        granted = permissions.accessibilityGranted,
+                        onClick = onOpenAccessibilitySettings
+                    )
 
-                TextButton(
-                    onClick = onShowRestrictedDialog,
-                    modifier = Modifier.align(Alignment.End)
-                ) {
-                    Text("Restricted Settings Guide (Android 13–16)")
+                    TextButton(
+                        onClick = onShowRestrictedDialog,
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("Restricted Settings Guide (Android 13–16)")
+                    }
+                } else {
+                    Text(
+                        "VoiceLite build: zero Overlay or Accessibility permissions required.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF34D399)
+                    )
                 }
             }
         }

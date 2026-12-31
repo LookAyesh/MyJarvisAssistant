@@ -57,6 +57,7 @@ fun JarvisApp(viewModel: MainViewModel) {
     val currentAppBlocked by viewModel.currentAppBlocked.collectAsStateWithLifecycle()
     val docState by viewModel.docState.collectAsStateWithLifecycle()
     val pageBitmap by viewModel.pdfPageBitmap.collectAsStateWithLifecycle()
+    val pendingShare by viewModel.pendingShare.collectAsStateWithLifecycle()
     val pendingConfirmation by viewModel.pendingConfirmation.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
 
@@ -64,6 +65,12 @@ fun JarvisApp(viewModel: MainViewModel) {
         mutableStateOf(if (settings.onboardingComplete) JarvisRoute.HOME else JarvisRoute.ONBOARDING)
     }
     var showRestrictedDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pendingShare) {
+        if (pendingShare != null && settings.onboardingComplete) {
+            route = JarvisRoute.HOME
+        }
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -132,8 +139,10 @@ fun JarvisApp(viewModel: MainViewModel) {
                         activeModel = activeModel,
                         error = voiceError,
                         transcript = transcript,
-                        accessibilityActive = accessibilityConnected || permissions.accessibilityGranted,
+                        accessibilityActive = com.myjarvis.assistant.BuildConfig.ENABLE_SCREEN_CONTROL &&
+                            (accessibilityConnected || permissions.accessibilityGranted),
                         appBlocked = currentAppBlocked,
+                        pendingShare = pendingShare,
                         onToggleVoice = {
                             if (!permissions.microphoneGranted) {
                                 micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -144,6 +153,7 @@ fun JarvisApp(viewModel: MainViewModel) {
                         onBargeIn = viewModel.controller::bargeIn,
                         onToggleMute = viewModel.controller::toggleMute,
                         onReadScreen = viewModel.controller::triggerManualReadScreen,
+                        onTodaysNews = { viewModel.controller.triggerQuickNewsLookup() },
                         onToggleTranscript = {
                             viewModel.updateSettings { it.copy(showLiveTranscript = !it.showLiveTranscript) }
                         },
@@ -155,6 +165,8 @@ fun JarvisApp(viewModel: MainViewModel) {
                             }
                         },
                         onSendPrompt = { viewModel.controller.sendTextPrompt(it) },
+                        onSubmitShare = viewModel::submitPendingShare,
+                        onDismissShare = viewModel::clearPendingShare,
                         onClearError = viewModel.controller::clearError,
                         onKillAll = viewModel.controller::killAll,
                         onOpenPdfReader = { route = JarvisRoute.PDF_READER },
@@ -191,6 +203,7 @@ fun JarvisApp(viewModel: MainViewModel) {
                         onOpenOverlaySettings = viewModel::openOverlaySettingsSafe,
                         onOpenNotificationSettings = viewModel::openNotificationSettingsSafe,
                         onShowRestrictedDialog = { showRestrictedDialog = true },
+                        onClearMemory = viewModel::clearConversationMemory,
                         onDeleteKeyAndReset = {
                             viewModel.deleteKeyAndResetAll()
                             route = JarvisRoute.ONBOARDING

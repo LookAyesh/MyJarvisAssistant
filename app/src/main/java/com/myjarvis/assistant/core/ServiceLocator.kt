@@ -21,6 +21,8 @@ object ServiceLocator {
         private set
     lateinit var settingsRepository: SettingsRepository
         private set
+    lateinit var conversationMemoryStore: ConversationMemoryStore
+        private set
     lateinit var accessibilityBridge: AccessibilityBridge
         private set
     lateinit var confirmationGate: ConfirmationGate
@@ -38,12 +40,14 @@ object ServiceLocator {
             appContext = ctx
             securePreferences = SecurePreferences(ctx)
             settingsRepository = SettingsRepository(ctx)
+            conversationMemoryStore = ConversationMemoryStore(ctx)
             accessibilityBridge = AccessibilityBridge()
             confirmationGate = ConfirmationGate()
             assistantController = AssistantController(
                 context = ctx,
                 securePreferences = securePreferences,
                 settingsRepository = settingsRepository,
+                conversationMemoryStore = conversationMemoryStore,
                 accessibilityBridge = accessibilityBridge,
                 confirmationGate = confirmationGate
             )

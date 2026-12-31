@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- VoiceLite strips overlay & accessibility permissions and services completely. -->
+    <uses-permission
+        android:name="android.permission.SYSTEM_ALERT_WINDOW"
+        tools:node="remove" />
+
+    <application>
+        <service
+            android:name=".overlay.FloatingPillService"
+            tools:node="remove" />
+        <service
+            android:name=".accessibility.JarvisAccessibilityService"
+            tools:node="remove" />
+    </application>
+
+</manifest>

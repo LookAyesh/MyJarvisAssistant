@@ -58,6 +58,7 @@ class SettingsRepository(context: Context) {
             selectedVoice = prefs.getString("selectedVoice", defaults.selectedVoice).orEmpty().ifBlank { defaults.selectedVoice },
             languagePreference = enumOrDefault(prefs.getString("languagePreference", null), defaults.languagePreference),
             responseLength = enumOrDefault(prefs.getString("responseLength", null), defaults.responseLength),
+            liveWebLookupEnabled = prefs.getBoolean("liveWebLookupEnabled", defaults.liveWebLookupEnabled),
             customBlockedPackages = prefs.getStringSet("customBlockedPackages", emptySet())?.toSet().orEmpty()
         )
     }
@@ -88,6 +89,7 @@ class SettingsRepository(context: Context) {
             .putString("selectedVoice", s.selectedVoice)
             .putString("languagePreference", s.languagePreference.name)
             .putString("responseLength", s.responseLength.name)
+            .putBoolean("liveWebLookupEnabled", s.liveWebLookupEnabled)
             .putStringSet("customBlockedPackages", s.customBlockedPackages)
             .apply()
     }

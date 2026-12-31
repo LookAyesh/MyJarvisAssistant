@@ -7,15 +7,18 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.core.content.ContextCompat
+import com.myjarvis.assistant.BuildConfig
 import com.myjarvis.assistant.accessibility.AccessibilityBridge
 import com.myjarvis.assistant.accessibility.ConfirmationGate
 import com.myjarvis.assistant.accessibility.PrivacyBlocklist
 import com.myjarvis.assistant.accessibility.SafeToolExecutor
 import com.myjarvis.assistant.accessibility.ScreenSnapshot
 import com.myjarvis.assistant.core.AppConstants
+import com.myjarvis.assistant.core.ConversationMemoryStore
 import com.myjarvis.assistant.core.SafeLogger
 import com.myjarvis.assistant.core.SecurePreferences
 import com.myjarvis.assistant.core.SettingsRepository
+import com.myjarvis.assistant.core.WebLookupTool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.min
@@ -34,12 +38,14 @@ import kotlin.random.Random
 /**
  * Central orchestrator for Gemini Live voice sessions, dynamic model discovery,
  * REST SSE fallback (on Live 429 / failure), barge-in control, manual screen reading,
+ * live web/news/Wikipedia lookups, encrypted short-term memory restore,
  * exponential backoff reconnect, and clean hardware lifecycle release.
  */
 class AssistantController(
     private val context: Context,
     private val securePreferences: SecurePreferences,
     private val settingsRepository: SettingsRepository,
+    private val conversationMemoryStore: ConversationMemoryStore,
     private val accessibilityBridge: AccessibilityBridge,
     private val confirmationGate: ConfirmationGate
 ) {
@@ -56,6 +62,7 @@ class AssistantController(
     private val playbackEngine = AudioPlaybackEngine()
     private val liveClient = GeminiLiveClient(httpClient)
     val restClient = GeminiRestClient(httpClient)
+    val webLookupTool = WebLookupTool(httpClient)
 
     private val toolExecutor = SafeToolExecutor(
         context = context,
@@ -231,6 +238,8 @@ class AssistantController(
             modelName = candidate,
             systemInstruction = sysPrompt,
             voiceName = settings.selectedVoice,
+            includeScreenTools = BuildConfig.ENABLE_SCREEN_CONTROL,
+            includeWebTools = settings.liveWebLookupEnabled,
             listener = object : GeminiLiveListener {
                 override fun onConnected() {
                     reconnectAttempt = 0
@@ -273,11 +282,19 @@ class AssistantController(
                 _sessionState.value = VoiceSessionState.LISTENING
                 _error.value = null
                 startAudioPipeline()
+                val memoryContext = conversationMemoryStore.formatRestoreContext()
                 if (pendingGreeting) {
                     pendingGreeting = false
                     val name = settingsRepository.current.assistantName
-                    liveClient.sendClientTurn(
+                    val greetingPrompt = if (memoryContext != null) {
+                        "$memoryContext\n\nGreet the user very briefly (1 short sentence) as $name and continue ready to help."
+                    } else {
                         "Give a very brief, natural 1-sentence greeting introducing yourself as $name and asking how you can help."
+                    }
+                    liveClient.sendClientTurn(greetingPrompt)
+                } else if (memoryContext != null) {
+                    liveClient.sendClientTurn(
+                        "$memoryContext\n\nBriefly acknowledge silently and wait for the user's next utterance."
                     )
                 }
             }
@@ -301,11 +318,13 @@ class AssistantController(
 
             LiveServerEvent.Interrupted -> {
                 playbackEngine.flushAndInterrupt()
+                persistActiveBubbles()
                 activeAssistantBubbleId = null
                 _sessionState.value = VoiceSessionState.LISTENING
             }
 
             LiveServerEvent.TurnComplete -> {
+                persistActiveBubbles()
                 activeAssistantBubbleId = null
                 activeUserBubbleId = null
                 if (userWantsActive) {
@@ -317,7 +336,7 @@ class AssistantController(
                 _sessionState.value = VoiceSessionState.THINKING
                 scope.launch {
                     for (call in event.calls) {
-                        val result = toolExecutor.execute(call.name, call.args)
+                        val result = dispatchToolCall(call.name, call.args)
                         liveClient.sendToolResponse(call.id, call.name, result)
                         appendSystemNote("Tool ${call.name}: ${result.optString("status")}")
                     }
@@ -333,6 +352,37 @@ class AssistantController(
                 }
                 _error.value = err
             }
+        }
+    }
+
+    private suspend fun dispatchToolCall(name: String, args: JSONObject): JSONObject {
+        if (name == "lookup_web" || name == "lookup_news" || name == "lookup_wiki") {
+            if (!settingsRepository.current.liveWebLookupEnabled) {
+                return JSONObject()
+                    .put("status", "blocked")
+                    .put("reason", "Live Web Lookup is disabled in Settings.")
+            }
+            return when (name) {
+                "lookup_web" -> webLookupTool.lookupWeb(args.optString("query"))
+                "lookup_news" -> webLookupTool.lookupNews(
+                    query = args.optString("query", "top news"),
+                    lang = args.optString("lang", defaultLookupLang()),
+                    region = args.optString("region", "IN")
+                )
+                "lookup_wiki" -> webLookupTool.lookupWiki(
+                    title = args.optString("title"),
+                    lang = args.optString("lang", defaultLookupLang())
+                )
+                else -> JSONObject().put("status", "error").put("reason", "Unknown web tool")
+            }
+        }
+        return toolExecutor.execute(name, args)
+    }
+
+    private fun defaultLookupLang(): String {
+        return when (settingsRepository.current.languagePreference) {
+            com.myjarvis.assistant.core.LanguagePreference.HINDI -> "hi"
+            else -> "en"
         }
     }
 
@@ -480,6 +530,14 @@ class AssistantController(
      * Explicitly user-triggered manual screen reading & optional visual explanation.
      */
     fun triggerManualReadScreen() {
+        if (!BuildConfig.ENABLE_SCREEN_CONTROL) {
+            _error.value = VoiceError(
+                title = "VoiceLite Mode",
+                message = "Screen reading is removed in VoiceLite. Use the Full APK for Accessibility screen control.",
+                isRetryable = false
+            )
+            return
+        }
         val service = accessibilityBridge.getService()
         if (service == null) {
             _error.value = VoiceError(
@@ -520,6 +578,37 @@ class AssistantController(
         }
     }
 
+    fun triggerQuickNewsLookup(topic: String = "India top news") {
+        if (!settingsRepository.current.liveWebLookupEnabled) {
+            _error.value = VoiceError(
+                title = "Live Web Lookup Disabled",
+                message = "Enable Live Web Lookup in Settings to fetch today's headlines.",
+                isRetryable = false
+            )
+            return
+        }
+        scope.launch {
+            _sessionState.value = VoiceSessionState.THINKING
+            appendSystemNote("Fetching latest headlines via Google News RSS…")
+            val result = webLookupTool.lookupNews(topic, lang = defaultLookupLang(), region = "IN")
+            if (result.optString("status") != "ok") {
+                _error.value = VoiceError(
+                    title = "News Lookup Failed",
+                    message = result.optString("reason", "Unable to fetch news right now."),
+                    isRetryable = true
+                )
+                _sessionState.value = VoiceSessionState.IDLE
+                return@launch
+            }
+            val prompt = "Summarize these current headlines briefly in ${settingsRepository.current.languagePreference.label}:\n${result.optString("data")}"
+            if (liveClient.isConnected) {
+                liveClient.sendClientTurn(prompt)
+            } else {
+                sendRestPrompt(prompt)
+            }
+        }
+    }
+
     private fun handleCapturedSnapshot(snapshot: ScreenSnapshot) {
         appendSystemNote("Read screen (${snapshot.packageName.ifBlank { "active app" }}, ${snapshot.nodes.size} elements).")
     }
@@ -529,6 +618,7 @@ class AssistantController(
         if (trimmed.isEmpty()) return
         toolExecutor.resetActionBudget()
         appendOrUpdateBubble(TranscriptRole.USER, trimmed, finalize = true)
+        conversationMemoryStore.recordTurn("user", trimmed)
         if (liveClient.isConnected) {
             _sessionState.value = VoiceSessionState.THINKING
             liveClient.sendClientTurn(trimmed, jpegBase64)
@@ -567,6 +657,7 @@ class AssistantController(
                 when (event) {
                     is RestStreamEvent.TextDelta -> appendOrUpdateBubble(TranscriptRole.ASSISTANT, event.text)
                     RestStreamEvent.Done -> {
+                        persistActiveBubbles()
                         activeAssistantBubbleId = null
                         _sessionState.value = VoiceSessionState.IDLE
                     }
@@ -580,10 +671,26 @@ class AssistantController(
         }
     }
 
+    fun clearMemory() {
+        conversationMemoryStore.clear()
+        clearTranscript()
+        appendSystemNote("Encrypted conversation memory cleared.")
+    }
+
     fun clearTranscript() {
         _transcript.value = emptyList()
         activeAssistantBubbleId = null
         activeUserBubbleId = null
+    }
+
+    private fun persistActiveBubbles() {
+        val items = _transcript.value
+        activeUserBubbleId?.let { uid ->
+            items.firstOrNull { it.id == uid }?.let { conversationMemoryStore.recordTurn("user", it.text) }
+        }
+        activeAssistantBubbleId?.let { aid ->
+            items.firstOrNull { it.id == aid }?.let { conversationMemoryStore.recordTurn("assistant", it.text) }
+        }
     }
 
     fun stopSession() {

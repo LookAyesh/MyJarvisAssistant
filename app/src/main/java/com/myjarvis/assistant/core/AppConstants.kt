@@ -63,6 +63,14 @@ object AppConstants {
     const val ACTION_HIDE_PILL_FOR_SETTINGS = "com.myjarvis.assistant.action.HIDE_PILL_FOR_SETTINGS"
     const val ACTION_SHOW_PILL = "com.myjarvis.assistant.action.SHOW_PILL"
 
+    // Live web lookup bounds (HTTPS-only, zero API key)
+    const val WEB_LOOKUP_TIMEOUT_SECONDS = 5L
+    const val WEB_LOOKUP_MAX_BYTES = 128 * 1024
+    const val WEB_LOOKUP_MAX_CHARS = 3_500
+
+    // Encrypted short-term conversation memory
+    const val MAX_MEMORY_TURNS = 8
+
     // AI Studio help link hint
     const val AI_STUDIO_KEY_URL = "https://aistudio.google.com/apikey"
 }

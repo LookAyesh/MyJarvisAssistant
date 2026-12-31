@@ -110,6 +110,9 @@ data class AppSettings(
     val languagePreference: LanguagePreference = LanguagePreference.AUTO,
     val responseLength: ResponseLength = ResponseLength.BALANCED,
 
+    // Live Web / News / Wikipedia Lookup (no API key required)
+    val liveWebLookupEnabled: Boolean = true,
+
     // Custom blocklist additions (merged with hardcoded fail-closed defaults)
     val customBlockedPackages: Set<String> = emptySet()
 )

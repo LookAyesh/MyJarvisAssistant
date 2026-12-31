@@ -38,15 +38,25 @@ class DocumentReader(private val context: Context) {
                 } ?: 0
 
                 val extracted = PdfTextExtractor.extractText(bytes)
-                val likelyScanned = extracted.length < 30 && pageCount > 0
+                val ocrText = if (extracted.length < 30 && pageCount > 0) {
+                    runOcrOnPdfPages(uri.toString(), minOf(pageCount, 3))
+                } else {
+                    ""
+                }
+                val finalText = if (extracted.length >= 30) extracted else ocrText
+                val likelyScanned = finalText.length < 30 && pageCount > 0
                 LoadedDocument(
                     uriString = uri.toString(),
                     displayName = displayName,
                     isPdf = true,
                     pageCount = pageCount,
                     currentPageIndex = 0,
-                    extractedText = if (extracted.isNotBlank()) {
-                        extracted
+                    extractedText = if (finalText.isNotBlank()) {
+                        if (ocrText.isNotBlank() && extracted.length < 30) {
+                            "[Extracted via on-device ML Kit OCR]\n\n$finalText"
+                        } else {
+                            finalText
+                        }
                     } else {
                         "No embedded text detected (this PDF may be scanned or image-based). Use Summarize Page or Ask via Voice to read the rendered page visually with Gemini."
                     },
@@ -105,6 +115,23 @@ class DocumentReader(private val context: Context) {
                 null
             }
         }
+
+    private suspend fun runOcrOnPdfPages(uriString: String, maxPages: Int): String {
+        val sb = StringBuilder()
+        for (pageIdx in 0 until maxPages) {
+            val rendered = renderPdfPage(uriString, pageIdx) ?: continue
+            try {
+                val pageText = OcrFallbackHelper.extractText(rendered.bitmap)
+                if (!pageText.isNullOrBlank()) {
+                    if (sb.isNotEmpty()) sb.append("\n\n")
+                    sb.append("--- Page ${pageIdx + 1} ---\n").append(pageText)
+                }
+            } finally {
+                runCatching { rendered.bitmap.recycle() }
+            }
+        }
+        return sb.toString().trim()
+    }
 
     private fun resolveDisplayName(uri: Uri): String {
         return runCatching {

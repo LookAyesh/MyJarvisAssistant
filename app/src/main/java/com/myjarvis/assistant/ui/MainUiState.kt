@@ -27,3 +27,10 @@ data class DocumentUiState(
     val summaryText: String = "",
     val isSummarizing: Boolean = false
 )
+
+@Immutable
+data class PendingShareUiState(
+    val text: String? = null,
+    val hasImage: Boolean = false,
+    val label: String = ""
+)
