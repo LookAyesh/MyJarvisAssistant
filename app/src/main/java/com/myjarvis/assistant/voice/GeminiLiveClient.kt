@@ -10,6 +10,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 interface GeminiLiveListener {
@@ -21,7 +22,8 @@ interface GeminiLiveListener {
 
 /**
  * WebSocket client for Gemini Live BidiGenerateContent API.
- * Authenticates via x-goog-api-key header (no ?key= query param in URL or logs).
+ * Prefers x-goog-api-key header auth; if upgrade fails with 401/403/404, retries once
+ * with ?key=<encodedKey> while SafeLogger redacts query parameters and API keys.
  */
 class GeminiLiveClient(
     private val httpClient: OkHttpClient
@@ -43,17 +45,50 @@ class GeminiLiveClient(
         listener: GeminiLiveListener
     ) {
         disconnect()
-        val request = Request.Builder()
-            .url(AppConstants.GEMINI_LIVE_WS_URL)
-            .addHeader(AppConstants.HEADER_API_KEY, apiKey.trim())
-            .build()
+        openSocket(
+            apiKey = apiKey.trim(),
+            modelName = modelName.removePrefix("models/").trim(),
+            systemInstruction = systemInstruction,
+            voiceName = voiceName,
+            includeScreenTools = includeScreenTools,
+            includeWebTools = includeWebTools,
+            useQueryKey = false,
+            listener = listener
+        )
+    }
+
+    private fun openSocket(
+        apiKey: String,
+        modelName: String,
+        systemInstruction: String,
+        voiceName: String,
+        includeScreenTools: Boolean,
+        includeWebTools: Boolean,
+        useQueryKey: Boolean,
+        listener: GeminiLiveListener
+    ) {
+        val wsUrl = if (useQueryKey) {
+            val encodedKey = URLEncoder.encode(apiKey, StandardCharsets.UTF_8.name())
+            "${AppConstants.GEMINI_LIVE_WS_URL}?key=$encodedKey"
+        } else {
+            AppConstants.GEMINI_LIVE_WS_URL
+        }
+
+        val requestBuilder = Request.Builder().url(wsUrl)
+        if (!useQueryKey) {
+            requestBuilder.addHeader(AppConstants.HEADER_API_KEY, apiKey)
+        }
+        val request = requestBuilder.build()
 
         webSocket = httpClient.newWebSocket(
             request,
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     isConnected = true
-                    SafeLogger.i("LiveWS", "Connected using model=$modelName")
+                    SafeLogger.i(
+                        "LiveWS",
+                        "Connected using model=$modelName auth=${if (useQueryKey) "query" else "header"}"
+                    )
                     val setupMsg = GeminiLiveProtocol.buildSetupMessage(
                         modelName = modelName,
                         systemInstruction = systemInstruction,
@@ -87,16 +122,39 @@ class GeminiLiveClient(
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     isConnected = false
                     val httpCode = response?.code
+                    val errBody = runCatching { response?.body?.string().orEmpty() }.getOrDefault("")
+                    val detail = GeminiModelDiscovery.extractErrorMessage(errBody)
                     SafeLogger.w(
                         "LiveWS",
-                        "WebSocket failure code=${httpCode ?: -1} err=${t.javaClass.simpleName}"
+                        "WebSocket failure model=$modelName code=${httpCode ?: -1} auth=${if (useQueryKey) "query" else "header"} err=${t.javaClass.simpleName} ${detail.orEmpty()}"
                     )
+
+                    // Retry once with ?key= if header-based upgrade returned 401/403/404.
+                    if (!useQueryKey && (httpCode == 401 || httpCode == 403 || httpCode == 404)) {
+                        SafeLogger.i("LiveWS", "Retrying WS upgrade once with query-key auth for model=$modelName")
+                        openSocket(
+                            apiKey = apiKey,
+                            modelName = modelName,
+                            systemInstruction = systemInstruction,
+                            voiceName = voiceName,
+                            includeScreenTools = includeScreenTools,
+                            includeWebTools = includeWebTools,
+                            useQueryKey = true,
+                            listener = listener
+                        )
+                        return
+                    }
+
                     val voiceError = if (httpCode != null) {
-                        GeminiModelDiscovery.httpErrorToVoiceError(httpCode)
+                        GeminiModelDiscovery.httpErrorToVoiceError(
+                            code = httpCode,
+                            modelName = modelName,
+                            detail = detail
+                        )
                     } else {
                         VoiceError(
                             title = "Live Connection Lost",
-                            message = "Unable to maintain real-time audio link (${t.javaClass.simpleName}).",
+                            message = "Unable to maintain real-time audio link [$modelName] (${t.javaClass.simpleName}).",
                             isRetryable = true
                         )
                     }

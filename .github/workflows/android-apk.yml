@@ -101,6 +101,8 @@ jobs:
             echo "build_mode=debug" >> "$GITHUB_OUTPUT"
           fi
 
+          cp "$FULL_OUT" "dist/MyJarvis-Full.apk"
+          cp "$LITE_OUT" "dist/MyJarvis-VoiceLite.apk"
           (cd dist && sha256sum "MyJarvis-Full-v${VERSION}.apk" > "MyJarvis-Full-v${VERSION}.apk.sha256")
           (cd dist && sha256sum "MyJarvis-VoiceLite-v${VERSION}.apk" > "MyJarvis-VoiceLite-v${VERSION}.apk.sha256")
           ls -lh dist/
@@ -117,6 +119,8 @@ jobs:
         with:
           generate_release_notes: true
           files: |
+            dist/MyJarvis-Full.apk
+            dist/MyJarvis-VoiceLite.apk
             dist/MyJarvis-Full-v${{ steps.version.outputs.version }}.apk
             dist/MyJarvis-Full-v${{ steps.version.outputs.version }}.apk.sha256
             dist/MyJarvis-VoiceLite-v${{ steps.version.outputs.version }}.apk

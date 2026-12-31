@@ -9,16 +9,14 @@ object AppConstants {
     const val HEADER_API_KEY = "x-goog-api-key"
 
     val LIVE_FALLBACK_MODELS = listOf(
-        "gemini-2.5-flash-native-audio-preview-12-2025",
-        "gemini-2.5-flash-native-audio-preview-09-2025",
-        "gemini-2.0-flash-live-001",
-        "gemini-live-2.5-flash-preview"
+        "gemini-live-1",
+        "gemini-4-live"
     )
 
     val REST_FALLBACK_MODELS = listOf(
-        "gemini-2.5-flash",
-        "gemini-2.0-flash",
-        "gemini-1.5-flash"
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash"
     )
 
     val GEMINI_VOICES = listOf(

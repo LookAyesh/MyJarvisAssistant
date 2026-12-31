@@ -77,7 +77,21 @@ class GeminiRestClient(private val httpClient: OkHttpClient) {
         try {
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    emit(RestStreamEvent.Error(GeminiModelDiscovery.httpErrorToVoiceError(response.code)))
+                    val errBody = runCatching { response.body?.string().orEmpty() }.getOrDefault("")
+                    val detail = GeminiModelDiscovery.extractErrorMessage(errBody)
+                    SafeLogger.w(
+                        "RestClient",
+                        "HTTP ${response.code} for model=$cleanModel: ${detail.orEmpty()}"
+                    )
+                    emit(
+                        RestStreamEvent.Error(
+                            GeminiModelDiscovery.httpErrorToVoiceError(
+                                code = response.code,
+                                modelName = cleanModel,
+                                detail = detail
+                            )
+                        )
+                    )
                     return@flow
                 }
                 val source = response.body?.source()

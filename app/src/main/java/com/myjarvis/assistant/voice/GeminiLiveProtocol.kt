@@ -32,7 +32,8 @@ object GeminiLiveProtocol {
         includeScreenTools: Boolean = true,
         includeWebTools: Boolean = true
     ): String {
-        val fullModel = if (modelName.startsWith("models/")) modelName else "models/$modelName"
+        val cleanModel = modelName.removePrefix("models/").trim()
+        val fullModel = "models/$cleanModel"
         val declarations = buildToolDeclarations(includeScreenTools, includeWebTools)
         val setup = JSONObject()
             .put("model", fullModel)

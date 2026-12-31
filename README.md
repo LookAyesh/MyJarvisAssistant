@@ -3,17 +3,21 @@
 A clean, original, privacy-first Android AI Voice & Screen Companion built from scratch in **Kotlin + Jetpack Compose (Material 3)** with **Gradle Kotlin DSL**.
 
 <p align="left">
-  <a href="https://github.com/LookAyesh/MyJarvisAssistant/releases/latest">
+  <a href="https://github.com/LookAyesh/MyJarvisAssistant/releases/latest/download/MyJarvis-Full.apk">
     <img alt="Download Full APK" src="https://img.shields.io/badge/Download%20Full%20APK-Voice%20%2B%20Screen%20%2B%20PDF-38BDF8?style=for-the-badge&logo=android&logoColor=white" />
   </a>
   &nbsp;
-  <a href="https://github.com/LookAyesh/MyJarvisAssistant/releases/latest">
+  <a href="https://github.com/LookAyesh/MyJarvisAssistant/releases/latest/download/MyJarvis-VoiceLite.apk">
     <img alt="Download VoiceLite APK" src="https://img.shields.io/badge/Download%20VoiceLite%20APK-Voice%20%2B%20PDF%20Only-34D399?style=for-the-badge&logo=android&logoColor=white" />
   </a>
 </p>
 
 - **Full APK (`com.myjarvis.assistant`)**: Voice + Manual Screen Control (Accessibility + Floating Pill) + PDF Reader + Live Web/News/Wiki Lookup.
 - **VoiceLite APK (`com.myjarvis.assistant.voicelite`)**: Voice + PDF Reader + Live Web/News/Wiki Lookup **only** — strips `SYSTEM_ALERT_WINDOW`, `FloatingPillService`, and `JarvisAccessibilityService` completely (zero Accessibility warnings).
+
+## What's New in v1.1.1
+- **Fixed HTTP 404 Gemini API Errors:** Replaced deprecated `2.5`/`2.0`/`1.5` & 2025 preview fallback models with active GA defaults (`gemini-live-1`, `gemini-4-live`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-3.5-flash`), updated model discovery ranking & deprecated filtering, added automatic model discovery + HTTP 404 model fallback on REST and Live, parsed redacted Gemini `error.message` details with model names, and added single `?key=` WebSocket upgrade retry if header auth fails with 401/403/404.
+- **1-Tap Direct APK Downloads:** Top buttons now download `MyJarvis-Full.apk` and `MyJarvis-VoiceLite.apk` directly without opening the Releases page.
 
 ## What's New in v1.1.0
 - **Live Web, News & Wikipedia Tool (No API Key Needed):** `lookup_web` (DuckDuckGo Instant Answer), `lookup_news` (Google News RSS via safe `XmlPullParser`), and `lookup_wiki` (Wikipedia REST summary) with strict HTTPS, 5s timeout, 128 KB response cap, `<untrusted_web_data>` prompt-injection delimiters, and a **Live Web Lookup** Settings toggle (default ON).

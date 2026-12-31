@@ -9,7 +9,7 @@ import android.util.Log
 object SafeLogger {
     private const val TAG_PREFIX = "MyJarvis/"
 
-    private val queryKeyRegex = Regex("([?&](?:key|api_key|token|auth)=)[^&\\s]+", RegexOption.IGNORE_CASE)
+    private val queryKeyRegex = Regex("((?:[?&]|\\b)(?:key|api_key|token|auth)=)[^&\\s\"']+", RegexOption.IGNORE_CASE)
     private val headerKeyRegex = Regex("(x-goog-api-key\\s*[:=]\\s*)\\S+", RegexOption.IGNORE_CASE)
     private val bearerRegex = Regex("(Bearer\\s+)[A-Za-z0-9._\\-]+", RegexOption.IGNORE_CASE)
     private val googleApiKeyRegex = Regex("AIza[0-9A-Za-z\\-_]{20,}")

@@ -638,35 +638,72 @@ class AssistantController(
             )
             return
         }
-        val model = (_discoveredModels.value?.restModels ?: AppConstants.REST_FALLBACK_MODELS).first()
         val sysPrompt = SystemPromptBuilder.build(settingsRepository.current)
 
         restJob?.cancel()
         activeAssistantBubbleId = null
         _sessionState.value = VoiceSessionState.THINKING
-        _activeModel.value = model
 
         restJob = scope.launch {
-            restClient.streamGenerateContent(
-                apiKey = apiKey,
-                modelName = model,
-                systemInstruction = sysPrompt,
-                promptText = prompt,
-                jpegBase64 = jpegBase64
-            ).collect { event ->
-                when (event) {
-                    is RestStreamEvent.TextDelta -> appendOrUpdateBubble(TranscriptRole.ASSISTANT, event.text)
-                    RestStreamEvent.Done -> {
-                        persistActiveBubbles()
-                        activeAssistantBubbleId = null
-                        _sessionState.value = VoiceSessionState.IDLE
+            val models = _discoveredModels.value ?: run {
+                when (val res = GeminiModelDiscovery.discover(httpClient, apiKey)) {
+                    is ModelDiscoveryResult.Success -> {
+                        _discoveredModels.value = res.models
+                        res.models
                     }
-                    is RestStreamEvent.Error -> {
-                        activeAssistantBubbleId = null
-                        _error.value = event.error
-                        _sessionState.value = VoiceSessionState.ERROR
+                    is ModelDiscoveryResult.Error -> {
+                        if (res.error.isAuthError) {
+                            _error.value = res.error
+                            _sessionState.value = VoiceSessionState.ERROR
+                            return@launch
+                        }
+                        DiscoveredModels(
+                            liveModels = AppConstants.LIVE_FALLBACK_MODELS,
+                            restModels = AppConstants.REST_FALLBACK_MODELS,
+                            discoveredLiveCount = 0
+                        )
                     }
                 }
+            }
+
+            val candidates = models.restModels.ifEmpty { AppConstants.REST_FALLBACK_MODELS }
+            for (idx in candidates.indices) {
+                val model = candidates[idx]
+                _activeModel.value = model
+                var emittedAnyText = false
+                var retryNextModel = false
+
+                restClient.streamGenerateContent(
+                    apiKey = apiKey,
+                    modelName = model,
+                    systemInstruction = sysPrompt,
+                    promptText = prompt,
+                    jpegBase64 = jpegBase64
+                ).collect { event ->
+                    when (event) {
+                        is RestStreamEvent.TextDelta -> {
+                            emittedAnyText = true
+                            appendOrUpdateBubble(TranscriptRole.ASSISTANT, event.text)
+                        }
+                        RestStreamEvent.Done -> {
+                            persistActiveBubbles()
+                            activeAssistantBubbleId = null
+                            _sessionState.value = VoiceSessionState.IDLE
+                        }
+                        is RestStreamEvent.Error -> {
+                            if (event.error.httpCode == 404 && !emittedAnyText && idx + 1 < candidates.size) {
+                                SafeLogger.w("RestClient", "Model $model returned 404; trying ${candidates[idx + 1]}")
+                                retryNextModel = true
+                            } else {
+                                activeAssistantBubbleId = null
+                                _error.value = event.error
+                                _sessionState.value = VoiceSessionState.ERROR
+                            }
+                        }
+                    }
+                }
+
+                if (!retryNextModel) return@launch
             }
         }
     }
