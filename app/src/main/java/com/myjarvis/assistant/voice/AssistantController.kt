@@ -274,12 +274,16 @@ class AssistantController(
                 override fun onClosed(code: Int, reason: String) {
                     scope.launch {
                         if (userWantsActive && code != 1000 && !_isUsingRestFallback.value) {
+                            val reasonSuffix = reason.trim()
+                                .takeIf { it.isNotEmpty() }
+                                ?.let { ": ${SafeLogger.redact(it)}" }
+                                .orEmpty()
                             scheduleReconnectOrFallback(
                                 apiKey = apiKey,
                                 models = models,
                                 error = VoiceError(
                                     title = "Connection Closed",
-                                    message = "Live session ended unexpectedly (code $code).",
+                                    message = "Live session ended unexpectedly (code $code)$reasonSuffix.",
                                     isRetryable = true
                                 ),
                                 canFallbackToRest = true

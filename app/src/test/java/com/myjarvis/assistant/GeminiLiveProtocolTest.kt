@@ -30,7 +30,7 @@ class GeminiLiveProtocolTest {
     }
 
     @Test
-    fun buildSetupMessageConfiguresLowLatencyThinkingAndVad() {
+    fun buildSetupMessageOmitsThinkingConfigAndConfiguresFastVad() {
         val json = JSONObject(
             GeminiLiveProtocol.buildSetupMessage(
                 modelName = "gemini-live-1",
@@ -44,12 +44,17 @@ class GeminiLiveProtocolTest {
         assertEquals("models/gemini-live-1", setup.getString("model"))
 
         val gen = setup.getJSONObject("generationConfig")
-        assertEquals(0, gen.getJSONObject("thinkingConfig").getInt("thinkingBudget"))
+        assertFalse("thinkingConfig must not be sent on Live API models", gen.has("thinkingConfig"))
 
-        val vad = setup.getJSONObject("realtimeInputConfig")
-            .getJSONObject("automaticActivityDetection")
-        assertEquals("END_SENSITIVITY_HIGH", vad.getString("endOfSpeechSensitivity"))
+        val rtConfig = setup.getJSONObject("realtimeInputConfig")
+        assertEquals("START_OF_ACTIVITY_INTERRUPTS", rtConfig.getString("activityHandling"))
+
+        val vad = rtConfig.getJSONObject("automaticActivityDetection")
+        assertFalse(vad.getBoolean("disabled"))
+        assertEquals(60, vad.getInt("prefixPaddingMs"))
         assertEquals(380, vad.getInt("silenceDurationMs"))
+        assertEquals("START_SENSITIVITY_HIGH", vad.getString("startOfSpeechSensitivity"))
+        assertEquals("END_SENSITIVITY_HIGH", vad.getString("endOfSpeechSensitivity"))
         assertTrue(setup.has("tools"))
     }
 }

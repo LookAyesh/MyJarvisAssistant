@@ -51,19 +51,20 @@ object GeminiLiveProtocol {
                             )
                         )
                     )
-                    .put(
-                        "thinkingConfig",
-                        JSONObject().put("thinkingBudget", 0)
-                    )
             )
             .put(
                 "realtimeInputConfig",
-                JSONObject().put(
-                    "automaticActivityDetection",
-                    JSONObject()
-                        .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                        .put("silenceDurationMs", 380)
-                )
+                JSONObject()
+                    .put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS")
+                    .put(
+                        "automaticActivityDetection",
+                        JSONObject()
+                            .put("disabled", false)
+                            .put("prefixPaddingMs", 60)
+                            .put("silenceDurationMs", 380)
+                            .put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
+                            .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
+                    )
             )
             .put(
                 "systemInstruction",
